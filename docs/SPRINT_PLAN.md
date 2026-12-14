@@ -9,7 +9,7 @@ Priorities: **P1** must ship (MVP), **P2** should ship, **P3** only if ahead.
 
 | Days | Task | Pri | Output | Gate |
 |---|---|---|---|---|
-| 1–2 | ATH-001, ATH-002 | P1 | P0 corrections, private GitHub remote, CI running the contract tests | CI green |
+| 1–2 | ATH-001, ATH-002 | P1 | P0 corrections, GitHub remote, CI running the contract tests | CI green |
 | 3–7 | P1 simulator | P1 | Two robot processes, motion, battery, faults, seeded scenarios | **G1:** both robots simulated, deterministic |
 | 8–10 | P2 networking | P1 | Mosquitto, credentials, access rules, command safety | **G2:** MVP-03, 04, 10 pass |
 | 11–14 | P3 buffering and sync | P1 | Durable store, resumable transfer, manifest | **G3:** MVP-02, 05, 06, 07 pass |

@@ -1,6 +1,7 @@
 # ATHAR — Interface Contracts v1.0
 
-Status: **Proposed**, awaiting review by the owner, AI team, mapping and backend members.
+Status: the approach is accepted (D-05 to D-07). Message content is **Proposed** until the AI team,
+mapping and backend members have reviewed their sections.
 Machine-readable source of truth:
 [`communication/schemas/athar-message-v1.schema.json`](../communication/schemas/athar-message-v1.schema.json).
 Examples that must pass and must fail are beside it and are checked by
