@@ -143,7 +143,40 @@ assumed, and is a central research question.
 The dashboard must show `source`, `replayed`, data age and disconnection. It never issues commands
 directly to the broker; commands go through the backend, which authorises and audits them.
 
-## 9. Changing a contract
+### Implemented in ATH-101
+Local API of ATHAR Core, on 127.0.0.1 only. Paths in the table above remain the target for mission
+history.
+
+| Path under `/api` | Use |
+|---|---|
+| `GET /health`, `/state`, `/robots/{id}`, `/messages` | Readiness, snapshot, message log |
+| `WS /live` | Snapshot plus new telemetry, 10 Hz |
+| `POST /commands`, `/stop-all` | Robot commands |
+| `POST /robots/{id}/power`, `/overrides`, `/restart` | Simulator controls, not robot messages |
+| `POST /simulation/{run,pause,reset}`, `/simulation-step`, `PUT /simulation-speed` | Clock |
+| `GET, POST /scenarios`, `POST /experiment` | Scenarios and experiments |
+| `/recordings`, `/recordings/{id}/telemetry.csv`, `/events.csv` | Recording and export |
+| `GET, PUT /modes`, `/settings`; `POST /shutdown` | Modes (physical refused), preferences, stop |
+
+## 9. Simulator extension and proposed amendment (O-15)
+
+Contract v1.0 is **unchanged**. It carries goals such as `ASSIGN_ZONE`, so it cannot express four
+things ATH-101 needs. They live in a separate schema, `simulation/schemas/athar-sim-v1.schema.json`,
+with the same envelope, `schema_version` `sim-1.0` and `source` fixed to `simulated`.
+
+| Needed | Used now | Proposed for v1 later |
+|---|---|---|
+| Bounded manual motion | `sim.command` `MOVE`, `RENEW_LEASE`, `SET_SPEED` | Add the three names to `command` |
+| Drive to a point | `sim.command` `GO_TO` | Add `GO_TO` |
+| A command stopped or replaced | Ack status `cancelled`, reasons `stopped`, `superseded` | Add to `command.ack` |
+| Odometer, movement, target | `sim.status` | New type `telemetry.motion` |
+
+`STOP` and `DISABLE_MOTORS` already use the v1 `command`. Two v1 fields need care when read from the
+simulator: `localization_confidence` is 1 because the true pose is known, and `voltage_v` is a
+placeholder scale. An accepted command that is later stopped has no v1 status; that is the main
+reason for the amendment.
+
+## 10. Changing a contract
 
 Adding an optional field raises the minor version; anything else raises the major version. Change
 the schema, examples, this document and tests together.

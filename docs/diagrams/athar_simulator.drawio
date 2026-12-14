@@ -1,0 +1,83 @@
+<?xml version="1.0" ?>
+<mxfile host="app.diagrams.net">
+ <diagram name="Simulator and Command Center">
+  <mxGraphModel grid="1" page="1" pageWidth="1169" pageHeight="500">
+   <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="ui" value="Dashboard&lt;br&gt;React, in the browser" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="40" y="180" width="170" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="core" value="ATHAR Core process (ground station)" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fillColor=#f5f5f5;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="290" y="40" width="330" height="360" as="geometry"/>
+    </mxCell>
+    <mxCell id="app" value="backend/app.py&lt;br&gt;HTTP and WebSocket" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="310" y="90" width="130" height="60" as="geometry"/>
+    </mxCell>
+    <mxCell id="eng" value="backend/core.py&lt;br&gt;clock, commands, state" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="310" y="185" width="130" height="60" as="geometry"/>
+    </mxCell>
+    <mxCell id="reg" value="registry.py&lt;br&gt;state cache" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="470" y="90" width="130" height="60" as="geometry"/>
+    </mxCell>
+    <mxCell id="rec" value="recorder.py&lt;br&gt;JSONL and CSV" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="470" y="185" width="130" height="60" as="geometry"/>
+    </mxCell>
+    <mxCell id="sup" value="supervisor.py&lt;br&gt;processes" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="470" y="290" width="130" height="60" as="geometry"/>
+    </mxCell>
+    <mxCell id="j" value="Jaafar process, R01 (virtual)" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fillColor=#dae8fc;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="760" y="40" width="330" height="160" as="geometry"/>
+    </mxCell>
+    <mxCell id="ja" value="RobotAgent&lt;br&gt;safety, motion, telemetry" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="780" y="90" width="140" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="jh" value="SimulatedHardware&lt;br&gt;later: Raspberry Pi and ESP32" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="935" y="90" width="145" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="s" value="Sfaroot process, R02 (virtual)" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fillColor=#d5e8d4;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="760" y="240" width="330" height="160" as="geometry"/>
+    </mxCell>
+    <mxCell id="sa" value="RobotAgent&lt;br&gt;safety, motion, telemetry" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="780" y="290" width="140" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="sh" value="SimulatedHardware&lt;br&gt;later: ESP32 firmware" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4a617f;" vertex="1" parent="1">
+     <mxGeometry x="935" y="290" width="145" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="e0" value="HTTP, WebSocket" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="ui" target="app">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="app" target="eng">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="eng" target="reg">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="eng" target="rec">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e4" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="eng" target="sup">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e5" value="ATHAR messages: local IPC now, MQTT later" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="eng" target="ja">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e6" value="ATHAR messages" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="eng" target="sa">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e7" value="control pipe, simulator only" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="sup" target="j">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e8" value="control pipe" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;dashed=1;" edge="1" parent="1" source="sup" target="s">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e9" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="ja" target="jh">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e10" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;endArrow=classic;fontSize=10;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="sa" target="sh">
+     <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+   </root>
+  </mxGraphModel>
+ </diagram>
+</mxfile>

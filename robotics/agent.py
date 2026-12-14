@@ -1,0 +1,319 @@
+"""Robot agent: command safety checks, motion control, lifecycle and telemetry.
+
+The same class runs for Jaafar and Sfaroot. It knows only a `RobotHardware` and a `Transport`, so
+it does not know whether the body is simulated or whether messages travel over IPC or MQTT.
+"""
+import json
+import math
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from communication.contracts import MessageBuilder, parse_ts, topic, validate
+from communication.transport import Transport
+from robotics.hardware import RobotHardware
+from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
+
+SELF_CHECK_AT_S = 0.5
+READY_AT_S = 1.0
+STATE_PERIOD_S = 5.0
+REMEMBERED_COMMANDS = 500
+EPS = 1e-9
+
+
+@dataclass
+class AgentConfig:
+    target_speed_mps: float
+    max_speed_mps: float
+    turn_rate_radps: float
+    area_half_width_m: float
+    area_half_height_m: float
+    pose_period_s: float
+    battery_period_s: float
+    battery_low_pct: float
+    frame: str = "sim_world"
+
+
+class RobotAgent:
+    def __init__(self, robot_id: str, hardware: RobotHardware, transport: Transport,
+                 builder: MessageBuilder, config: AgentConfig):
+        self.robot_id = robot_id
+        self.hw = hardware
+        self.transport = transport
+        self.builder = builder
+        self.config = config
+        self.speed = config.target_speed_mps
+        self.now = 0.0
+        self.state = "BOOTING"
+        self.target: tuple[float, float] | None = None
+        self.active: dict | None = None  # the MOVE or GO_TO being executed
+        self._booted_at: float | None = None
+        self._last_seq = -1
+        self._acks: OrderedDict[str, tuple[str, dict]] = OrderedDict()
+        self._low_battery = False
+        self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0}
+
+    # ---- lifecycle ---------------------------------------------------------
+    @property
+    def movement(self) -> str:
+        if not self.active:
+            return "stationary"
+        return "go_to" if self.active["name"] == "GO_TO" else "manual"
+
+    @property
+    def battery_empty(self) -> bool:
+        return self.hw.read_battery().soc_pct <= 0
+
+    def start(self, now: float, *, boot: bool, reason: str) -> None:
+        """Begin a communication session. `boot=False` starts directly in READY."""
+        self.now = now
+        self._last_seq = -1
+        self._due = dict.fromkeys(self._due, now)
+        if boot:
+            self._booted_at = now
+            self._set_state("BOOTING", reason)
+        else:
+            self._set_state("READY", reason)
+        self.report(now)
+
+    def halt(self, reason: str, detail: str) -> None:
+        """Leave the robot motionless; used before power is removed."""
+        self._cancel_active(reason, detail)
+        self.hw.set_motors_enabled(False)
+
+    def _set_state(self, state: str, reason: str) -> None:
+        previous, self.state = self.state, state
+        self.hw.set_motors_enabled(state == "READY")
+        self._publish_state(None if previous == state else previous, reason)
+
+    def _advance_boot(self) -> None:
+        if self._booted_at is None:
+            return
+        elapsed = self.now - self._booted_at + EPS
+        if self.state == "BOOTING" and elapsed >= SELF_CHECK_AT_S:
+            self._set_state("SELF_CHECK", "boot complete")
+        if self.state == "SELF_CHECK" and elapsed >= READY_AT_S:
+            self._booted_at = None
+            self._set_state("READY", "self check passed")
+
+    # ---- control loop ------------------------------------------------------
+    def control(self, now: float) -> None:
+        """Choose the velocity for the next tick."""
+        self.now = now
+        self._advance_boot()
+        if not self.active:
+            self.hw.stop()
+            return
+        params = self.active["params"]
+        if self.active["name"] == "GO_TO":
+            linear, angular, remaining = go_to(
+                self.hw.read_pose(), self.target, self.speed, self.config.turn_rate_radps)
+            if remaining <= ARRIVAL_TOLERANCE_M:
+                self._finish_active("completed", None, f"arrived, {remaining:.3f} m from target")
+            else:
+                self.hw.set_velocity(linear, angular)
+        elif now + EPS >= self.active["lease_until"]:
+            self._finish_active("completed", None, "lease ended")
+        else:
+            linear = {"forward": self.speed, "backward": -self.speed}.get(params["direction"], 0.0)
+            turn = self.config.turn_rate_radps
+            angular = {"left": turn, "right": -turn}.get(params["direction"], 0.0)
+            self.hw.set_velocity(linear, angular)
+
+    def report(self, now: float) -> None:
+        """Publish whatever is due after the body has moved."""
+        self.now = now
+        if blocked := self.hw.blocked():
+            if self.active:
+                self.publish_event("MOTION_BLOCKED", "warning", blocked)
+                self._finish_active("failed", "execution_error", blocked)
+        self._check_battery()
+        if now + EPS >= self._due["state"]:
+            self._publish_state(None, "periodic")
+        if self._is_due("battery", self.config.battery_period_s):
+            self.publish_battery()
+        if self._is_due("pose", self.config.pose_period_s):
+            self.publish_motion()
+
+    def _is_due(self, key: str, period: float) -> bool:
+        if self.now + EPS < self._due[key]:
+            return False
+        self._due[key] += period
+        return True
+
+    def _check_battery(self) -> None:
+        soc = self.hw.read_battery().soc_pct
+        if soc <= self.config.battery_low_pct and not self._low_battery:
+            self._low_battery = True
+            self.publish_event("BATTERY_LOW", "warning", f"reported charge {soc:.1f} %")
+        elif soc > self.config.battery_low_pct + 2:
+            self._low_battery = False
+
+    # ---- commands ----------------------------------------------------------
+    def process_commands(self) -> None:
+        while (item := self.transport.receive()) is not None:
+            self.handle(item[1])
+
+    def handle(self, raw: bytes) -> None:
+        """Apply the checks of docs/INTERFACES.md section 3, in order, then execute."""
+        try:
+            message = json.loads(raw)
+        except ValueError:
+            self.publish_event("INVALID_MESSAGE", "warning", "command is not valid JSON")
+            return
+        errors = validate(message)
+        payload = message.get("payload") if isinstance(message, dict) else None
+        command_id = payload.get("command_id") if isinstance(payload, dict) else None
+        if errors:
+            if isinstance(command_id, str) and message.get("type") in ("command", "sim.command"):
+                probe = {"command_id": command_id, "status": "rejected", "reason": "invalid"}
+                ack = self.builder.build(message["type"] + ".ack", probe)
+                if not validate(ack):
+                    self._send(ack)
+                    return
+            self.publish_event("INVALID_MESSAGE", "warning", errors[0][:200])
+            return
+        if message["type"] not in ("command", "sim.command"):
+            return
+        kind, name = message["type"], payload["name"]
+        if command_id in self._acks:
+            self._send(self.builder.build(*self._acks[command_id]))
+            return
+        is_stop = name in ("STOP", "DISABLE_MOTORS")
+        reason, detail = self._refusal(message, is_stop)
+        if reason:
+            self._ack(kind, command_id, "rejected", reason, detail)
+            return
+        self._last_seq = max(self._last_seq, message["seq"])
+        self._ack(kind, command_id, "accepted")
+        self._execute(kind, command_id, name, payload["params"])
+        self.publish_motion()
+
+    def _refusal(self, message: dict, is_stop: bool) -> tuple[str | None, str]:
+        payload = message["payload"]
+        name, params = payload["name"], payload["params"]
+        if payload["target"] != self.robot_id:
+            return "invalid", f"addressed to {payload['target']}"
+        if is_stop:
+            return None, ""
+        if message["session_id"] != self.builder.session_id:
+            return "wrong_session", "session is not the current one"
+        if message["seq"] <= self._last_seq:
+            return "out_of_order", f"seq {message['seq']} after {self._last_seq}"
+        if message["time_basis"] != "synced":
+            return "clock_unsynced", "sender clock is not synchronised"
+        age_ms = (datetime.now(timezone.utc) - parse_ts(message["ts"])).total_seconds() * 1000
+        if age_ms > message["ttl_ms"]:
+            return "expired", f"age {age_ms:.0f} ms, limit {message['ttl_ms']} ms"
+        if message["type"] == "command":
+            return "unsafe_state", f"{name} is not implemented yet"
+        if not all(math.isfinite(v) for v in params.values() if isinstance(v, (int, float))):
+            return "invalid", "parameters must be finite numbers"
+        if name == "SET_SPEED" and params["speed_mps"] > self.config.max_speed_mps:
+            return "invalid", f"above the {self.config.max_speed_mps} m/s limit"
+        if name == "GO_TO" and (abs(params["x_m"]) > self.config.area_half_width_m
+                                or abs(params["y_m"]) > self.config.area_half_height_m):
+            return "invalid", "target is outside the operating area"
+        if name == "RENEW_LEASE" and (not self.active or self.active["name"] != "MOVE"
+                                      or self.active["command_id"] != params["move_command_id"]):
+            return "unsafe_state", "that movement is no longer active"
+        if name in ("MOVE", "GO_TO") and self.state != "READY":
+            return "unsafe_state", f"robot is {self.state}"
+        return None, ""
+
+    def _execute(self, kind: str, command_id: str, name: str, params: dict) -> None:
+        if name in ("STOP", "DISABLE_MOTORS"):
+            self._cancel_active("stopped", f"cancelled by {name}")
+            self.hw.stop()
+            if name == "DISABLE_MOTORS":
+                self._booted_at = None
+                self._set_state("SAFE_STOP", "motors disabled by command")
+        elif name == "SET_SPEED":
+            self.speed = float(params["speed_mps"])
+        elif name == "RENEW_LEASE":
+            self.active["lease_until"] = self.now + params["lease_s"]
+        else:
+            self._cancel_active("superseded", f"replaced by {name}")
+            self.active = {"kind": kind, "command_id": command_id, "name": name, "params": params,
+                           "lease_until": self.now + params.get("lease_s", 0)}
+            if name == "GO_TO":
+                self.target = (float(params["x_m"]), float(params["y_m"]))
+            self._ack(kind, command_id, "executing")
+            return
+        self._ack(kind, command_id, "completed")
+
+    def _cancel_active(self, reason: str, detail: str) -> None:
+        self._finish_active("cancelled", reason, detail)
+
+    def _finish_active(self, status: str, reason: str | None, detail: str) -> None:
+        if not self.active:
+            return
+        done, self.active, self.target = self.active, None, None
+        self.hw.stop()
+        self._ack(done["kind"], done["command_id"], status, reason, detail)
+        self.publish_motion()
+
+    # ---- publishing --------------------------------------------------------
+    def _send(self, message: dict, droppable: bool = False) -> None:
+        self.transport.publish(
+            topic(self.builder.mission_id, self.robot_id, message["type"]),
+            json.dumps(message, separators=(",", ":")).encode(), droppable=droppable)
+
+    def _ack(self, kind: str, command_id: str, status: str, reason: str | None = None,
+             detail: str = "") -> None:
+        payload = {"command_id": command_id, "status": status, "reason": reason}
+        if detail:
+            payload["detail"] = detail
+        self._acks[command_id] = (kind + ".ack", payload)
+        self._acks.move_to_end(command_id)
+        while len(self._acks) > REMEMBERED_COMMANDS:
+            self._acks.popitem(last=False)
+        self._send(self.builder.build(kind + ".ack", payload))
+
+    def publish_event(self, code: str, severity: str, detail: str) -> None:
+        self._send(self.builder.build("event", {
+            "event_id": str(uuid.uuid4()), "code": code, "severity": severity, "detail": detail}))
+
+    def _publish_state(self, previous: str | None, reason: str) -> None:
+        self._due["state"] = self.now + STATE_PERIOD_S
+        self._send(self.builder.build("state.robot", {
+            "state": self.state, "previous": previous, "reason": reason, "link_lost": False,
+            "motors_enabled": self.state == "READY", "faults": []}))
+
+    def publish_heartbeat(self, uptime_s: float) -> None:
+        self._send(self.builder.build("heartbeat", {
+            "uptime_s": round(uptime_s, 3), "lifecycle_state": self.state,
+            "healthy": self.state not in ("FAULT", "SAFE_STOP")}), droppable=True)
+
+    def publish_battery(self) -> None:
+        b = self.hw.read_battery()
+        self._send(self.builder.build("telemetry.battery", {
+            "soc_pct": round(b.soc_pct, 4), "voltage_v": round(b.voltage_v, 3),
+            "current_a": b.current_a, "charging": b.charging}), droppable=True)
+
+    def publish_motion(self) -> None:
+        """Pose (v1 contract) preceded by the simulator status that v1 cannot carry."""
+        pose = self.hw.read_pose()
+        linear, angular = self.hw.read_velocity()
+        remaining = None
+        if self.target:
+            remaining = round(math.hypot(self.target[0] - pose.x_m, self.target[1] - pose.y_m), 4)
+        if self.hw.source == "simulated":
+            self._send(self.builder.build("sim.status", {
+                "sim_time_s": round(self.now, 6),
+                "movement": self.movement,
+                "target_speed_mps": self.speed,
+                "distance_m": round(self.hw.read_distance(), 4),
+                "target": {"x_m": self.target[0], "y_m": self.target[1]} if self.target else None,
+                "remaining_m": remaining,
+                "active_command_id": self.active["command_id"] if self.active else None,
+                "overrides": self.hw.overrides.model_dump(exclude_none=True),
+            }), droppable=True)
+        self._send(self.builder.build("telemetry.pose", {
+            "pose": {"x_m": round(pose.x_m, 5), "y_m": round(pose.y_m, 5),
+                     "yaw_rad": round(pose.yaw_rad, 6)},
+            "linear_mps": round(linear, 5), "angular_radps": round(angular, 5),
+            # The simulator knows the true pose, so confidence is 1 by definition.
+            "localization_confidence": 1.0, "map_version": None,
+        }, frame=self.config.frame), droppable=True)

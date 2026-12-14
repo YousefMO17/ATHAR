@@ -1,0 +1,304 @@
+"""HTTP and WebSocket interface of ATHAR Core, and the host of the built dashboard."""
+import asyncio
+import json
+import logging
+import math
+import os
+from contextlib import asynccontextmanager
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import Field, field_validator
+
+from backend.core import Core, Refused
+from backend.settings import VERSION, Deployment, Preferences
+from simulation.config import Overrides, RobotId, SimConfig, Strict
+
+LIVE_PERIOD_S = 0.1
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "testserver"}
+
+log = logging.getLogger("athar.app")
+
+MODES = [
+    {"id": "simulation", "title": "Simulation", "available": True, "requires": [],
+     "configurations": ["Virtual Jaafar + Virtual Sfaroot"]},
+    {"id": "hybrid", "title": "Hybrid", "available": False,
+     "configurations": ["Virtual Jaafar + Physical Sfaroot (planned first)",
+                        "Physical Jaafar + Virtual Sfaroot"],
+     "requires": ["MQTT transport between the robots", "Authenticated physical robot client",
+                  "ESP32 firmware for Sfaroot", "Connection validation and safety review"]},
+    {"id": "hardware", "title": "Hardware", "available": False,
+     "configurations": ["Physical Jaafar + Physical Sfaroot"],
+     "requires": ["Everything Hybrid needs", "Raspberry Pi and ESP32 adapters for Jaafar",
+                  "Physical emergency stop, tested", "Owner approval for motor operation"]},
+]
+
+
+class CommandBody(Strict):
+    robot_id: RobotId
+    name: Literal["MOVE", "RENEW_LEASE", "SET_SPEED", "GO_TO", "STOP", "DISABLE_MOTORS"]
+    params: dict = {}
+
+    @field_validator("params")
+    @classmethod
+    def finite(cls, params: dict) -> dict:
+        """Python accepts NaN and 1e999 in JSON; browsers cannot read them back."""
+        if any(isinstance(v, float) and not math.isfinite(v) for v in params.values()):
+            raise ValueError("numbers must be finite")
+        return params
+
+
+class PowerBody(Strict):
+    on: bool
+
+
+class SpeedBody(Strict):
+    speed: float
+
+
+class StepBody(Strict):
+    ticks: int = Field(1, ge=1, le=1000)
+
+
+class ExperimentBody(Strict):
+    scenario_id: str
+    config: SimConfig | None = None
+
+
+class ScenarioBody(Strict):
+    title: str = Field(min_length=1, max_length=60)
+    description: str = Field("", max_length=300)
+    config: SimConfig
+
+
+class ModeBody(Strict):
+    mode: Literal["simulation", "hybrid", "hardware"]
+
+
+class ShutdownBody(Strict):
+    instance_id: str
+
+
+class LocalOnly:
+    """Refuse requests from other web pages (DNS rebinding and cross-site requests)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            headers = {k.decode().lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            host = headers.get("host", "")
+            origin = headers.get("origin")
+            allowed = (urlsplit(f"//{host}").hostname in LOCAL_HOSTS
+                       and (origin is None or urlsplit(origin).netloc == host))
+            if not allowed:
+                if scope["type"] == "websocket":
+                    await receive()
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await JSONResponse({"detail": "local requests only"}, 403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=None) -> FastAPI:
+    core = Core(deployment, realtime=realtime)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        await asyncio.to_thread(core.start)
+        app.state.closing = asyncio.Event()
+        yield
+        app.state.closing.set()
+        await asyncio.to_thread(core.stop)
+
+    app = FastAPI(title="ATHAR Core", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.core = core
+    app.add_middleware(LocalOnly)
+
+    @app.exception_handler(Refused)
+    async def refused(_: Request, error: Refused):
+        return JSONResponse({"detail": str(error)}, 409)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_: Request, error: RequestValidationError):
+        # Without the refused input, which may itself be impossible to encode as JSON.
+        return JSONResponse({"detail": [{"loc": e["loc"], "msg": e["msg"]} for e in error.errors()]}, 422)
+
+    @app.exception_handler(KeyError)
+    async def missing(_: Request, error: KeyError):
+        return JSONResponse({"detail": f"not found: {error.args[0]}"}, 404)
+
+    # ---- health and live state --------------------------------------------
+    @app.get("/api/health")
+    def health():
+        return {"app": "athar", "instance_id": core.instance_id, "pid": os.getpid(),
+                "version": VERSION, "ready": core.ready,
+                "runtimes": {r.robot_id: r.status for r in core.supervisor.runtimes.values()}}
+
+    @app.get("/api/state")
+    def state():
+        return core.snapshot()
+
+    @app.get("/api/robots/{robot_id}")
+    def robot(robot_id: RobotId):
+        return next(r for r in core.snapshot()["robots"] if r["id"] == robot_id)
+
+    @app.websocket("/api/live")
+    async def live(socket: WebSocket):
+        await socket.accept()
+        cursor = 0
+        closing: asyncio.Event = app.state.closing
+        try:
+            while not closing.is_set():
+                update = await asyncio.to_thread(core.live, cursor)
+                if update["samples"]:
+                    cursor = max(s["i"] for s in update["samples"])
+                await socket.send_text(json.dumps(update, separators=(",", ":")))
+                await asyncio.sleep(LIVE_PERIOD_S)
+            await socket.close(1001)
+        except (WebSocketDisconnect, RuntimeError):
+            pass  # the browser went away; the simulation is not affected
+
+    @app.get("/api/messages")
+    def messages(after: int = 0, limit: int = 500):
+        return core.messages_after(after, max(1, min(limit, 2000)))
+
+    # ---- commands ----------------------------------------------------------
+    @app.post("/api/commands")
+    def command(body: CommandBody):
+        return _public(core.send_command(body.robot_id, body.name, body.params))
+
+    @app.post("/api/stop-all")
+    def stop_all():
+        return [_public(c) for c in core.stop_all()]
+
+    @app.post("/api/robots/{robot_id}/power")
+    def power(robot_id: RobotId, body: PowerBody):
+        return _public(core.set_power(robot_id, body.on))
+
+    @app.post("/api/robots/{robot_id}/overrides")
+    def overrides(robot_id: RobotId, body: Overrides):
+        core.set_overrides(robot_id, body)
+        return {"ok": True}
+
+    @app.post("/api/robots/{robot_id}/restart")
+    def restart(robot_id: RobotId):
+        core.restart_runtime(robot_id)
+        return {"ok": True}
+
+    # ---- simulation --------------------------------------------------------
+    @app.post("/api/simulation/{action}")
+    def simulation(action: Literal["run", "pause", "reset"]):
+        getattr(core, action)()
+        return core.snapshot()["simulation"]
+
+    @app.post("/api/simulation-step")
+    def step(body: StepBody):
+        core.step(body.ticks)
+        return core.snapshot()["simulation"]
+
+    @app.put("/api/simulation-speed")
+    def speed(body: SpeedBody):
+        core.set_speed(body.speed)
+        return {"speed": core.speed}
+
+    @app.get("/api/scenarios")
+    def scenarios():
+        return core.scenarios()
+
+    @app.post("/api/scenarios", status_code=201)
+    def save_scenario(body: ScenarioBody):
+        return core.save_scenario(body.title, body.description, body.config)
+
+    @app.delete("/api/scenarios/{scenario_id}")
+    def delete_scenario(scenario_id: str):
+        core.delete_scenario(scenario_id)
+        return {"ok": True}
+
+    @app.get("/api/experiment")
+    def experiment():
+        return core.experiment
+
+    @app.post("/api/experiment")
+    def new_experiment(body: ExperimentBody):
+        core.new_experiment(body.scenario_id, body.config)
+        return core.experiment
+
+    # ---- recordings --------------------------------------------------------
+    @app.get("/api/recordings")
+    def recordings():
+        return core.recorder.list()
+
+    @app.post("/api/recordings/start")
+    def start_recording():
+        return core.start_recording()
+
+    @app.post("/api/recordings/stop")
+    def stop_recording():
+        return core.stop_recording()
+
+    @app.get("/api/recordings/{recording_id}/{kind}.csv")
+    def export(recording_id: str, kind: Literal["telemetry", "events"], robot: RobotId | None = None):
+        rows = core.recorder.csv(recording_id, kind, robot if kind == "telemetry" else None)
+        name = f"athar_{recording_id}_{robot or 'all' if kind == 'telemetry' else 'events'}.csv"
+        return StreamingResponse(rows, media_type="text/csv; charset=utf-8", headers={
+            "Content-Disposition": f'attachment; filename="{name}"'})
+
+    # ---- modes and settings -----------------------------------------------
+    @app.get("/api/modes")
+    def modes():
+        return {"active": "simulation", "modes": MODES}
+
+    @app.put("/api/modes")
+    def set_mode(body: ModeBody):
+        mode = next(m for m in MODES if m["id"] == body.mode)
+        if not mode["available"]:
+            raise Refused(f"{mode['title']} mode is not implemented. It needs: "
+                          + "; ".join(mode["requires"]))
+        return {"active": body.mode}
+
+    @app.get("/api/settings")
+    def settings():
+        return {"preferences": core.preferences, "schema": Preferences.model_json_schema(),
+                "deployment": {"host": deployment.host, "port": deployment.port,
+                               "data_folder": deployment.data_dir.name}}
+
+    @app.put("/api/settings")
+    def save_settings(body: Preferences):
+        core.save_preferences(body)
+        return core.preferences
+
+    @app.post("/api/shutdown")
+    def shutdown(body: ShutdownBody):
+        if body.instance_id != core.instance_id:
+            raise Refused("that ATHAR instance is no longer running")
+        if on_shutdown:
+            on_shutdown()
+        return {"ok": True}
+    # ---- dashboard ---------------------------------------------------------
+    @app.get("/api/{path:path}", include_in_schema=False)
+    def unknown_api(path: str):
+        raise HTTPException(404, f"no such endpoint: /api/{path}")
+
+    index = deployment.dashboard_dir / "index.html"
+    if index.is_file():
+        app.mount("/assets", StaticFiles(directory=deployment.dashboard_dir / "assets"))
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def dashboard(path: str):
+        if not index.is_file():
+            return HTMLResponse("<h1>ATHAR Core is running</h1><p>The dashboard is not built. "
+                                "Run Setup-ATHAR.bat.</p>", 503)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+    return app
+
+
+def _public(command: dict) -> dict:
+    return {k: v for k, v in command.items() if not k.startswith("_")}

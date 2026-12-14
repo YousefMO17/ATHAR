@@ -1,0 +1,607 @@
+"""ATHAR Core: the one authority over simulation time, robot processes, commands and live state.
+
+Threading model: a single engine thread advances time and reads messages; HTTP handlers call the
+public methods from other threads. Every public method takes `self._lock`, so there are no
+partial updates. Core never edits a robot's position: it only sends commands or control requests.
+"""
+import json
+import logging
+import threading
+import time
+import uuid
+from collections import OrderedDict, deque
+from datetime import datetime, timezone
+
+from backend.recorder import Recorder
+from backend.registry import RobotRecord
+from backend.settings import VERSION, Deployment, PreferenceStore, Preferences
+from backend.supervisor import RobotRuntime, RuntimeFailure, Supervisor
+from communication.contracts import MessageBuilder, topic, utc_now, validate
+from communication.ipc import NAME as IPC_NAME
+from simulation.config import ROBOTS, Overrides, SimConfig
+from simulation.scenarios import BUILTIN, Scenario
+
+SPEEDS = (0.1, 10.0)
+ENGINE_PERIOD_S = 0.02
+MAX_TICKS_PER_BATCH = 100
+COMMAND_TTL_MS = 2000
+ACK_TIMEOUT_S = 3.0
+TERMINAL = {"rejected", "completed", "cancelled", "failed"}
+
+log = logging.getLogger("athar.core")
+
+
+class Refused(ValueError):
+    """The request is understood but not allowed in the current situation."""
+
+
+class Core:
+    def __init__(self, deployment: Deployment, *, realtime: bool = True):
+        self.deployment = deployment
+        self.instance_id = str(uuid.uuid4())
+        self.store = PreferenceStore(deployment.data_dir / "settings.json")
+        self.preferences, warning = self.store.load()
+        self.recorder = Recorder(deployment.data_dir / "recordings")
+        self.supervisor = Supervisor()
+        self.records = {robot_id: RobotRecord(robot_id) for robot_id in ROBOTS}
+        self.events: deque[dict] = deque(maxlen=500)
+        self.messages: deque[dict] = deque(maxlen=2000)
+        self.commands: OrderedDict[str, dict] = OrderedDict()
+        self.history: deque[dict] = deque(maxlen=20)
+        self.validation_failures = 0
+        self.errors: deque[dict] = deque(maxlen=50)
+        self.run_state = "ready"  # ready, running, paused, finished
+        self.speed = self.preferences.default_speed
+        self.tick = 0
+        self.scenario: Scenario = BUILTIN[0]
+        self.config: SimConfig = self.preferences.apply_to(self.scenario.config)
+        self.experiment: dict = {}
+        self._script: list = []
+        self._counter = 0
+        self._budget = 0.0
+        self._realtime = realtime
+        self._stopping = threading.Event()
+        self._engine: threading.Thread | None = None
+        self._engine_beat = 0.0
+        self._lock = threading.RLock()
+        self._builder = self._new_builder()
+        self.started_at = time.monotonic()
+        if warning:
+            self._event("SETTINGS_INVALID", "warning", warning)
+
+    # ======================== process lifetime ==============================
+    def start(self) -> None:
+        with self._lock:
+            for runtime in self.supervisor.runtimes.values():
+                runtime.start(self.preferences.mission_id)
+            self._event("CORE_STARTED", "info", f"ATHAR Core {VERSION}, two virtual runtimes")
+            self.new_experiment(self.scenario.id)
+        if self._realtime:
+            self._engine_beat = time.monotonic()
+            self._engine = threading.Thread(target=self._run_engine, name="engine", daemon=True)
+            self._engine.start()
+
+    def stop(self) -> None:
+        self._stopping.set()
+        if self._engine:
+            self._engine.join(5)
+        with self._lock:
+            self.recorder.stop("application stopped")
+            self.supervisor.stop_all()
+
+    def _run_engine(self) -> None:
+        last = time.monotonic()
+        while not self._stopping.wait(ENGINE_PERIOD_S):
+            now = time.monotonic()
+            elapsed, last = now - last, now
+            self._engine_beat = now
+            try:
+                with self._lock:
+                    self._check_processes()
+                    self._receive()
+                    self._expire_commands()
+                    if self.run_state == "running":
+                        self._budget += elapsed * self.speed / self.config.dt_s
+                        ticks = min(int(self._budget), MAX_TICKS_PER_BATCH)
+                        # Time that could not be simulated is dropped, not caught up in a burst.
+                        self._budget = min(self._budget - ticks, 1.0)
+                        self._advance(ticks)
+            except Exception as error:
+                log.exception("engine error")
+                with self._lock:
+                    self.run_state = "paused"
+                    self._error("ENGINE_ERROR", f"{type(error).__name__}: {error}")
+
+    # ======================== simulation clock ==============================
+    @property
+    def sim_time(self) -> float:
+        return round(self.tick * self.config.dt_s, 6)
+
+    @property
+    def _last_tick(self) -> int | None:
+        return round(self.config.duration_s / self.config.dt_s) if self.config.duration_s else None
+
+    def run(self) -> None:
+        with self._lock:
+            if self.run_state == "finished":
+                raise Refused("the experiment has finished; reset it to run again")
+            if self.run_state != "running":
+                resumed = self.run_state == "paused"
+                self.run_state, self._budget = "running", 0.0
+                self._event("SIM_RESUMED" if resumed else "SIM_STARTED", "info",
+                            f"{self.scenario.title} at {self.speed}x")
+
+    def pause(self) -> None:
+        with self._lock:
+            if self.run_state == "running":
+                self.run_state = "paused"
+                self._event("SIM_PAUSED", "info", f"at {self.sim_time:.2f} s")
+
+    def step(self, ticks: int = 1) -> None:
+        with self._lock:
+            if self.run_state == "running":
+                raise Refused("pause the simulation before stepping")
+            if self.run_state == "finished":
+                raise Refused("the experiment has finished; reset it to run again")
+            self.run_state = "paused"
+            self._advance(ticks)
+
+    def advance(self, seconds: float) -> None:
+        """Run as fast as possible. Used by tests and headless runs."""
+        with self._lock:
+            self._advance(round(seconds / self.config.dt_s))
+
+    def set_speed(self, speed: float) -> None:
+        with self._lock:
+            if not SPEEDS[0] <= speed <= SPEEDS[1]:
+                raise Refused(f"speed must be between {SPEEDS[0]}x and {SPEEDS[1]}x")
+            self.speed = speed
+            self._event("SIM_SPEED", "info", f"{speed}x")
+
+    def _advance(self, ticks: int) -> None:
+        """Step both robots together. Batches end exactly where a scripted command is due."""
+        while ticks > 0 and self.run_state != "finished":
+            self._run_due_script()
+            batch = min(ticks, MAX_TICKS_PER_BATCH)
+            if self._script:
+                batch = min(batch, self._due_tick(self._script[0]) - self.tick)
+            if self._last_tick is not None:
+                batch = min(batch, self._last_tick - self.tick)
+            if batch > 0:
+                self._step_robots(batch)
+                self.tick += batch
+                ticks -= batch
+                self._receive_all_sent()
+            if self._last_tick is not None and self.tick >= self._last_tick:
+                self.run_state = "finished"
+                self._archive()
+                self._event("SIM_FINISHED", "info", f"duration of {self.config.duration_s} s reached")
+
+    def _step_robots(self, ticks: int) -> None:
+        waiting: list[RobotRuntime] = []
+        for runtime in self.supervisor.running():
+            try:
+                runtime.send("step", ticks=ticks,
+                             commands_sent=runtime.transport.status().sent)
+                waiting.append(runtime)
+            except RuntimeFailure as failure:
+                self._runtime_failed(runtime, failure)
+        for runtime in waiting:
+            self._guard(runtime, runtime.reply)
+
+    def _due_tick(self, step) -> int:
+        return round(step.at_s / self.config.dt_s)
+
+    def _run_due_script(self) -> None:
+        while self._script and self._due_tick(self._script[0]) <= self.tick:
+            step = self._script.pop(0)
+            if step.command.startswith("POWER_"):
+                self.set_power(step.robot, step.command == "POWER_ON", origin="scenario")
+            else:
+                self.send_command(step.robot, step.command, dict(step.params), origin="scenario")
+
+    # ======================== experiments and scenarios =====================
+    def scenarios(self) -> list[Scenario]:
+        with self._lock:
+            found = []
+            for scenario in BUILTIN:
+                config = self.preferences.apply_to(scenario.config)
+                found.append(scenario.model_copy(update={"config": config}))
+            for path in sorted(self._scenario_folder.glob("*.json")):
+                try:
+                    found.append(Scenario.model_validate_json(path.read_text(encoding="utf-8")))
+                except (OSError, ValueError):
+                    log.warning("ignored invalid scenario file %s", path.name)
+            return found
+
+    @property
+    def _scenario_folder(self):
+        return self.deployment.data_dir / "scenarios"
+
+    def save_scenario(self, title: str, description: str, config: SimConfig) -> Scenario:
+        with self._lock:
+            slug = "".join(c if c.isascii() and c.isalnum() else "-" for c in title.lower())
+            scenario = Scenario(id=f"custom-{slug.strip('-')[:30] or 'scenario'}-{uuid.uuid4().hex[:4]}",
+                                title=title, description=description, config=config, builtin=False)
+            self._scenario_folder.mkdir(parents=True, exist_ok=True)
+            (self._scenario_folder / f"{scenario.id}.json").write_text(
+                scenario.model_dump_json(indent=2), encoding="utf-8")
+            self._event("SCENARIO_SAVED", "info", title)
+            return scenario
+
+    def delete_scenario(self, scenario_id: str) -> None:
+        with self._lock:
+            match = next((s for s in self.scenarios() if s.id == scenario_id and not s.builtin), None)
+            if not match:
+                raise KeyError(scenario_id)
+            (self._scenario_folder / f"{match.id}.json").unlink()
+
+    def new_experiment(self, scenario_id: str, config: SimConfig | None = None) -> None:
+        """Reset both robots and start a fresh, empty experiment in the `ready` state."""
+        with self._lock:
+            scenario = next((s for s in self.scenarios() if s.id == scenario_id), None)
+            if not scenario:
+                raise KeyError(scenario_id)
+            self.scenario = scenario
+            self.config = config or scenario.config
+            self._begin(f"{scenario.title}{' (edited)' if config and config != scenario.config else ''}")
+
+    def reset(self) -> None:
+        """Repeat the current experiment from its initial conditions."""
+        with self._lock:
+            self._begin(self.experiment["title"])
+
+    def _begin(self, title: str) -> None:
+        if self.tick and self.run_state != "finished":
+            self._archive()
+        if self.recorder.active:
+            self.recorder.stop("experiment ended")
+        self._close_commands("cancelled", "superseded", "experiment reset")
+        self.run_state, self.tick, self._budget = "ready", 0, 0.0
+        self._script = sorted(self.config.script, key=lambda s: s.at_s)
+        now = datetime.now(timezone.utc)
+        self.experiment = {
+            "id": f"EXP-{now:%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}", "title": title,
+            "scenario_id": self.scenario.id, "created_at": utc_now(), "interventions": 0,
+            "mission_id": self.preferences.mission_id, "config": self.config.model_dump(),
+        }
+        for record in self.records.values():
+            record.clear()
+        for runtime in self.supervisor.running():
+            self._reset_robot(runtime)
+        self._event("EXPERIMENT_CREATED", "info", f"{self.experiment['id']}: {title}")
+        if self.preferences.auto_record:
+            self.start_recording()
+
+    def _reset_robot(self, runtime: RobotRuntime) -> None:
+        answer = self._guard(runtime, lambda: runtime.request(
+            "reset", config=self.config.model_dump(), tick=self.tick))
+        if answer:
+            self.records[runtime.robot_id].adopt_session(answer["session_id"])
+            self._receive_from(runtime, answer["transport"]["sent"])
+
+    def _archive(self) -> None:
+        self.history.appendleft({
+            "experiment_id": self.experiment["id"], "title": self.experiment["title"],
+            "seed": self.config.seed, "sim_time_s": self.sim_time,
+            "interventions": self.experiment["interventions"],
+            "fingerprints": {robot_id: runtime.info.get("fingerprint") if runtime.running else None
+                             for robot_id, runtime in self.supervisor.runtimes.items()},
+        })
+
+    # ======================== commands ======================================
+    def send_command(self, robot_id: str, name: str, params: dict, *,
+                     origin: str = "dashboard") -> dict:
+        """Build, validate and publish a command. Its status comes from the robot's own ACKs."""
+        with self._lock:
+            runtime, record = self.supervisor[robot_id], self.records[robot_id]
+            command = self._track(robot_id, name, params, origin)
+            if not runtime.running:
+                return self._set_status(command, "rejected", "unsafe_state", "robot process is not running")
+            if not runtime.info.get("powered"):
+                return self._set_status(command, "rejected", "unsafe_state", "robot is powered off")
+            kind = "command" if name in ("STOP", "DISABLE_MOTORS") else "sim.command"
+            message = self._builder.build(
+                kind,
+                {"command_id": command["id"], "target": robot_id, "name": name, "params": params},
+                stream=f"command.{robot_id}", session_id=record.session_id, ttl_ms=COMMAND_TTL_MS)
+            if errors := validate(message):
+                return self._set_status(command, "rejected", "invalid", errors[0])
+            route = topic(self._builder.mission_id, robot_id, "command")
+            sent = runtime.transport.publish(route, json.dumps(message).encode())
+            self._log_message("out", "GS", robot_id, route, message, [], len(json.dumps(message)))
+            if not sent:
+                return self._set_status(command, "failed", "execution_error", "command queue is full")
+            return dict(command)
+
+    def stop_all(self) -> list[dict]:
+        """Simulator STOP for every robot. This is software, not a physical emergency stop."""
+        with self._lock:
+            self._event("STOP_ALL", "warning", "simulator stop requested for both robots")
+            return [self.send_command(robot_id, "STOP", {}, origin="stop all") for robot_id in ROBOTS]
+
+    def set_power(self, robot_id: str, on: bool, *, origin: str = "dashboard") -> dict:
+        """Simulator control, not a robot message: a robot that is off cannot receive messages."""
+        with self._lock:
+            runtime = self.supervisor[robot_id]
+            command = self._track(robot_id, "POWER_ON" if on else "POWER_OFF", {}, origin)
+            if not runtime.running:
+                return self._set_status(command, "rejected", "unsafe_state", "robot process is not running")
+            try:
+                answer = self._guard(runtime, lambda: runtime.request("power", on=on))
+            except ValueError as error:
+                return self._set_status(command, "rejected", "unsafe_state", str(error))
+            if not answer:
+                return self._set_status(command, "failed", "execution_error", runtime.error)
+            self._receive_from(runtime, answer["transport"]["sent"])
+            self._event("ROBOT_POWER", "info", f"{robot_id} switched {'on' if on else 'off'}")
+            return self._set_status(command, "completed", None, "", by=robot_id)
+
+    def set_overrides(self, robot_id: str, overrides: Overrides) -> None:
+        with self._lock:
+            runtime = self.supervisor[robot_id]
+            if not runtime.running:
+                raise Refused("robot process is not running")
+            values = overrides.model_dump(exclude_none=True)
+            answer = self._guard(runtime, lambda: runtime.request("override", values=values))
+            if not answer:
+                raise Refused(runtime.error or "robot process failed")
+            self.experiment["interventions"] += 1
+            self._event("SENSOR_OVERRIDE", "warning" if values else "info",
+                        f"{robot_id}: " + (", ".join(f"{k} = {v:g}" for k, v in values.items())
+                                         or "all sensors restored"))
+
+    def _track(self, robot_id: str, name: str, params: dict, origin: str) -> dict:
+        command = {"id": str(uuid.uuid4()), "robot_id": robot_id, "name": name, "params": params,
+                   "origin": origin, "status": "submitted", "reason": None, "detail": "",
+                   "decided_by": None, "sim_time_s": self.sim_time,
+                   "history": [{"status": "submitted", "ts": utc_now()}]}
+        self.commands[command["id"]] = command
+        while len(self.commands) > 300:
+            self.commands.popitem(last=False)
+        command["_sent_at"] = time.monotonic()
+        if origin != "scenario":
+            self.experiment["interventions"] += 1
+        return command
+
+    def _set_status(self, command: dict, status: str, reason: str | None, detail: str,
+                    by: str = "core") -> dict:
+        """Record a status change. Nothing can follow a terminal status."""
+        if command["status"] not in TERMINAL:
+            command.update(status=status, reason=reason, detail=detail or command["detail"],
+                           decided_by=by)
+            command["history"].append({"status": status, "ts": utc_now()})
+        return dict(command)
+
+    def _close_commands(self, status: str, reason: str, detail: str, robot_id: str | None = None):
+        for command in self.commands.values():
+            if robot_id in (None, command["robot_id"]):
+                self._set_status(command, status, reason, detail)
+
+    def _expire_commands(self) -> None:
+        now = time.monotonic()
+        for command in self.commands.values():
+            if command["status"] == "submitted" and now - command["_sent_at"] > ACK_TIMEOUT_S:
+                self._set_status(command, "failed", "execution_error", "no acknowledgement from the robot")
+
+    # ======================== messages ======================================
+    def _receive(self) -> None:
+        for runtime in self.supervisor.running():
+            self._receive_from(runtime)
+
+    def _receive_all_sent(self) -> None:
+        for runtime in self.supervisor.running():
+            self._receive_from(runtime, runtime.info["transport"]["sent"])
+
+    def _receive_from(self, runtime: RobotRuntime, expected: int = 0) -> None:
+        """Read what is waiting; with `expected`, also wait for messages known to be on the way."""
+        deadline = time.monotonic() + 1.0
+        while True:
+            behind = runtime.transport.status().received < expected
+            item = runtime.transport.receive(0.02 if behind else 0.0)
+            if item:
+                self.ingest(runtime, *item)
+            elif not behind or time.monotonic() > deadline:
+                return
+
+    def ingest(self, runtime: RobotRuntime, route: str, raw: bytes) -> None:
+        """Application boundary: validate, check identity, then update state."""
+        robot_id = runtime.robot_id
+        try:
+            message = json.loads(raw)
+            errors = validate(message)
+        except ValueError:
+            message, errors = raw[:2000].decode(errors="replace"), ["not valid JSON"]
+        if not errors:
+            expected_route = topic(self._builder.mission_id, robot_id, message["type"])
+            if message["sender_id"] != robot_id:
+                errors = [f"sender_id {message['sender_id']} arrived on the {robot_id} endpoint"]
+            elif route != expected_route:
+                errors = [f"routing key {route} does not match the message"]
+            elif message["type"] in ("command", "sim.command"):
+                errors = ["robot-to-robot commands are not enabled"]
+        if errors:
+            self.validation_failures += 1
+            self._log_message("in", robot_id, "GS", route, message, errors, len(raw))
+            self._event("MESSAGE_REJECTED", "warning", f"{robot_id}: {errors[0][:160]}")
+            return
+        record = self.records[robot_id]
+        if not record.ingest(message):
+            return
+        self._log_message("in", robot_id, "GS", route, message, [], len(raw))
+        self._record("messages", message)
+        payload = message["payload"]
+        if message["type"] == "telemetry.pose":
+            self._counter += 1
+            self._record("telemetry", record.sample(self._counter))
+        elif message["type"] == "event":
+            self._event(payload["code"], payload["severity"], payload["detail"], origin=robot_id)
+        elif message["type"] in ("command.ack", "sim.command.ack"):
+            if command := self.commands.get(payload["command_id"]):
+                self._set_status(command, payload["status"], payload["reason"], payload.get("detail", ""),
+                            by=robot_id)
+
+    def _log_message(self, direction: str, source: str, destination: str, route: str,
+                     message: object, errors: list[str], size: int) -> None:
+        self._counter += 1
+        fields = message if isinstance(message, dict) else {}
+        payload = fields.get("payload") if isinstance(fields.get("payload"), dict) else {}
+        self.messages.append({
+            "id": self._counter, "direction": direction, "source": source,
+            "destination": destination, "type": fields.get("type"), "session_id": fields.get("session_id"),
+            "seq": fields.get("seq"), "ts": fields.get("ts") or utc_now(), "valid": not errors,
+            "errors": errors, "transport": IPC_NAME, "routing_key": route, "size_bytes": size,
+            "command_id": payload.get("command_id"), "message": message,
+        })
+
+    # ======================== failures and events ===========================
+    def _guard(self, runtime: RobotRuntime, action):
+        """Run a control request; a dead process becomes a visible failure, not an exception."""
+        try:
+            return action()
+        except RuntimeFailure as failure:
+            self._runtime_failed(runtime, failure)
+            return None
+
+    def _check_processes(self) -> None:
+        for runtime in self.supervisor.running():
+            self._guard(runtime, runtime.check_alive)
+
+    def _runtime_failed(self, runtime: RobotRuntime, failure: Exception) -> None:
+        self._error("RUNTIME_FAILED", str(failure))
+        self._close_commands("failed", "execution_error", "robot process failed", runtime.robot_id)
+
+    def restart_runtime(self, robot_id: str) -> None:
+        """Replace one robot process. The robot returns to its initial conditions."""
+        with self._lock:
+            runtime = self.supervisor[robot_id]
+            runtime.stop()
+            self._close_commands("failed", "execution_error", "robot process restarted", robot_id)
+            self.records[robot_id].clear()
+            runtime.start(self._builder.mission_id)
+            runtime.restarts += 1
+            self.experiment["interventions"] += 1
+            self._reset_robot(runtime)
+            self._event("RUNTIME_RESTARTED", "warning", f"{robot_id} returned to its initial conditions")
+
+    def _event(self, code: str, severity: str, detail: str, origin: str = "core") -> None:
+        self._counter += 1
+        event = {"id": self._counter, "ts": utc_now(), "t": self.sim_time, "origin": origin,
+                 "severity": severity, "code": code, "detail": detail}
+        self.events.append(event)
+        self._record("events", event)
+
+    def _error(self, code: str, detail: str) -> None:
+        self._event(code, "critical", detail)
+        self.errors.append(self.events[-1])
+
+    # ======================== recording and settings ========================
+    def _record(self, kind: str, row: dict) -> None:
+        if self.recorder.active and not self.recorder.write(kind, row):
+            self.recorder.stop("size limit reached")
+            self._event("RECORDING_LIMIT", "warning",
+                        f"stopped at {self.preferences.recording_max_mb} MB")
+
+    def start_recording(self) -> dict:
+        with self._lock:
+            try:
+                meta = self.recorder.start(self.experiment, self.preferences.recording_max_mb)
+            except ValueError as error:
+                raise Refused(str(error)) from error
+            self._event("RECORDING_STARTED", "info", meta["id"])
+            return dict(meta)
+
+    def stop_recording(self) -> dict:
+        with self._lock:
+            if not self.recorder.active:
+                raise Refused("nothing is being recorded")
+            self._event("RECORDING_STOPPED", "info", self.recorder.active["id"])
+            return self.recorder.stop("stopped by operator")
+
+    def _new_builder(self) -> MessageBuilder:
+        return MessageBuilder("GS", self.preferences.mission_id, source="simulated")
+
+    def save_preferences(self, preferences: Preferences) -> None:
+        with self._lock:
+            mission_changed = preferences.mission_id != self.preferences.mission_id
+            if mission_changed and self.run_state == "running":
+                raise Refused("pause the simulation before changing the mission ID")
+            self.store.save(preferences)
+            self.preferences = preferences
+            self._event("SETTINGS_SAVED", "info", "area and timing apply to the next experiment")
+            if mission_changed:
+                self.supervisor.stop_all()
+                self._builder = self._new_builder()
+                for runtime in self.supervisor.runtimes.values():
+                    runtime.start(preferences.mission_id)
+                self._begin(self.experiment["title"])
+
+    # ======================== views =========================================
+    def snapshot(self) -> dict:
+        with self._lock:
+            robots = [self.records[r].view(self.supervisor[r], self.config.robots[r],
+                                           self.preferences.stale_after_s) for r in ROBOTS]
+            recording = self.recorder.active
+            return {
+                "mode": "simulation",
+                "version": VERSION,
+                "uptime_s": round(time.monotonic() - self.started_at, 1),
+                "simulation": {
+                    "state": self.run_state, "time_s": self.sim_time, "tick": self.tick,
+                    "dt_s": self.config.dt_s, "speed": self.speed,
+                    "duration_s": self.config.duration_s,
+                    "area": {"width_m": self.config.area_width_m, "height_m": self.config.area_height_m},
+                },
+                "experiment": {k: v for k, v in self.experiment.items() if k != "config"},
+                "robots": robots,
+                "events": list(self.events)[-60:],
+                "commands": [{k: v for k, v in c.items() if k != "_sent_at"}
+                             for c in self.commands.values() if c["name"] != "RENEW_LEASE"][-40:],
+                "history": list(self.history),
+                "recording": {k: recording[k] for k in ("id", "started_at", "size_bytes", "counts")}
+                             if recording else None,
+                "diagnostics": {
+                    "scheduler": self._scheduler_status(),
+                    "transport": IPC_NAME,
+                    "validation_failures": self.validation_failures,
+                    "errors": list(self.errors),
+                    "messages_logged": self._counter,
+                },
+            }
+
+    def _scheduler_status(self) -> str:
+        if not self._engine:
+            return "manual"
+        if not self._engine.is_alive():
+            return "failed"
+        return "running" if time.monotonic() - self._engine_beat < 5 else "stalled"
+
+    def live(self, index: int) -> dict:
+        """One dashboard update: state plus telemetry newer than `index`, read together."""
+        with self._lock:
+            return {**self.snapshot(), "samples": self.samples_after(index)}
+
+    def samples_after(self, index: int, limit: int = 2500) -> list[dict]:
+        """Telemetry newer than `index`, oldest first, at most `limit` per robot."""
+        with self._lock:
+            found = []
+            for record in self.records.values():
+                new = []
+                for sample in reversed(record.samples):
+                    if sample["i"] <= index or len(new) >= limit:
+                        break
+                    new.append(sample)
+                found += reversed(new)
+            return found
+
+    def messages_after(self, index: int, limit: int) -> list[dict]:
+        with self._lock:
+            return [m for m in self.messages if m["id"] > index][-limit:]
+
+    @property
+    def ready(self) -> bool:
+        """Both robot processes answer and the clock thread is alive."""
+        with self._lock:
+            return (len(self.supervisor.running()) == len(ROBOTS)
+                    and all("transport" in r.info for r in self.supervisor.running())
+                    and self._scheduler_status() in ("running", "manual"))

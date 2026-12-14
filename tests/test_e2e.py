@@ -1,0 +1,272 @@
+"""The whole application: launcher, backend, two robot processes and the dashboard in Chrome.
+
+Needs a built dashboard and an installed Google Chrome. Set ATHAR_SCREENSHOTS to a folder to keep
+pictures of every page.
+"""
+import csv
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parents[1]
+DIST = ROOT / "dashboard" / "dist" / "index.html"
+pytestmark = [pytest.mark.e2e,
+              pytest.mark.skipif(not DIST.exists(), reason="the dashboard is not built")]
+
+
+def launcher(env, *arguments):
+    return subprocess.run([sys.executable, ROOT / "scripts" / "athar_launcher.py", *arguments],
+                          env=env, capture_output=True, text=True, timeout=90)
+
+
+@pytest.fixture(scope="module")
+def running(tmp_path_factory):
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    env = {**os.environ, "ATHAR_PORT": str(port),
+           "ATHAR_DATA_DIR": str(tmp_path_factory.mktemp("athar"))}
+    started = launcher(env, "start", "--no-browser")
+    assert started.returncode == 0, started.stderr
+    yield f"http://127.0.0.1:{port}", env
+    stopped = launcher(env, "stop")
+    assert stopped.returncode == 0 and "has stopped" in stopped.stdout
+
+
+@pytest.fixture(scope="module")
+def page(running):
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 1366, "height": 768})
+        page.set_default_timeout(10_000)
+        problems = []
+        page.on("pageerror", lambda error: problems.append(str(error)))
+        page.on("request", lambda r: None if r.url.startswith((running[0], "data:", "blob:"))
+                else problems.append(f"external request {r.url}"))
+        page.goto(running[0])
+        yield page
+        browser.close()
+        assert problems == []
+
+
+def api(page, path):
+    return page.evaluate("path => fetch('/api' + path).then(r => r.json())", path)
+
+
+def robot(page, robot_id):
+    return api(page, f"/robots/{robot_id}")
+
+
+def until(condition, timeout_s=20):
+    deadline = time.monotonic() + timeout_s
+    while not (value := condition()):
+        assert time.monotonic() < deadline, "condition not reached"
+        time.sleep(0.1)
+    return value
+
+
+def open_page(page, name):
+    page.get_by_role("navigation").get_by_role("link", name=name, exact=True).click()
+    page.get_by_role("heading", name=name, level=1).wait_for()
+
+
+def shot(page, name):
+    if folder := os.environ.get("ATHAR_SCREENSHOTS"):
+        page.wait_for_timeout(400)
+        page.screenshot(path=Path(folder) / f"{name}.png")
+
+
+def test_second_start_reuses_the_running_instance(running):
+    base, env = running
+    again = launcher(env, "start", "--no-browser")
+    assert again.returncode == 0 and "already running" in again.stdout
+
+
+def test_operator_session(page, tmp_path):
+    # Two independently running runtimes.
+    for name in ("Jaafar", "Sfaroot"):
+        card = page.get_by_role("region", name=name, exact=True)
+        card.get_by_text("Process running").wait_for()
+        card.get_by_text("Virtual").wait_for()
+    assert robot(page, "R01")["process"]["pid"] != robot(page, "R02")["process"]["pid"]
+
+    # Choosing a target on the map sends nothing.
+    open_page(page, "Mission Control")
+    page.get_by_role("button", name="Run", exact=True).click()
+    area = page.get_by_test_id("map-area").bounding_box()
+    page.mouse.click(area["x"] + area["width"] * 0.7, area["y"] + area["height"] * 0.3)
+    page.get_by_test_id("draft-target").wait_for()
+    assert robot(page, "R01")["target"] is None
+    page.get_by_role("button", name="Clear").click()
+
+    # Drive Jaafar by holding the button; Sfaroot must not move.
+    other = robot(page, "R02")["pose"]
+    start = robot(page, "R01")["pose"]["x_m"]
+    page.get_by_role("tab", name="Jaafar").click()
+    forward = page.get_by_role("button", name="Forward")
+    forward.hover()
+    page.mouse.down()
+    until(lambda: robot(page, "R01")["pose"]["x_m"] > start + 1)  # longer than one lease
+    page.mouse.up()
+    until(lambda: robot(page, "R01")["movement"] == "stationary")
+    stopped = robot(page, "R01")
+    assert stopped["linear_mps"] == 0
+    shown = page.get_by_test_id("marker-R01").get_attribute("data-x")
+    assert float(shown) == pytest.approx(stopped["pose"]["x_m"], abs=0.02)
+    assert robot(page, "R02")["pose"] == other
+
+    # Send Sfaroot to a target and watch it approach gradually.
+    page.get_by_role("tab", name="Sfaroot").click()
+    page.get_by_label("Target X").fill("6")
+    page.get_by_label("Target Y").fill("-3.5")
+    page.get_by_role("button", name="Go to target").click()
+    page.get_by_test_id("target-R02").wait_for()
+    distances = []
+    while len(distances) < 6:
+        distances.append(until(lambda: robot(page, "R02")["remaining_m"]))
+        time.sleep(0.4)
+    assert distances == sorted(distances, reverse=True) and distances[0] - distances[-1] < 2
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    shot(page, "mission-control")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    shot(page, "mission-control-1366")
+
+    # Stop it before it arrives.
+    page.get_by_role("region", name="Robot control").get_by_role("button", name="STOP").click()
+    until(lambda: robot(page, "R02")["movement"] == "stationary")
+    halted = robot(page, "R02")["pose"]
+    time.sleep(0.6)
+    assert robot(page, "R02")["pose"] == halted and halted["x_m"] < 5
+    page.get_by_text("cancelled", exact=True).first.wait_for()
+
+    # Power it off: the process stays, telemetry stops.
+    page.get_by_role("button", name="Switch Sfaroot off").click()
+    until(lambda: robot(page, "R02")["power"] == "off")
+    count = robot(page, "R02")["received"]
+    time.sleep(1.5)
+    view = robot(page, "R02")
+    assert view["received"] == count and view["process"]["status"] == "running"
+    assert page.get_by_role("button", name="Forward").is_disabled()
+    open_page(page, "Overview")
+    page.get_by_text("No data, robot is off").wait_for()
+
+
+def test_scenario_recording_and_export(page, tmp_path):
+    open_page(page, "Simulation Lab")
+    before = api(page, "/state")["experiment"]["id"]
+    page.get_by_role("button", name=re.compile("^Both robots moving")).click()
+    page.get_by_role("button", name="Start new experiment").click()
+    state = until(lambda: (s := api(page, "/state"))["experiment"]["id"] != before and s)
+    assert state["simulation"]["time_s"] == 0 and state["robots"][1]["power"] == "on"
+
+    open_page(page, "Recordings")
+    page.get_by_role("button", name="Start recording").click()
+    until(lambda: api(page, "/state")["recording"])
+    open_page(page, "Simulation Lab")
+    page.get_by_role("button", name="5x", exact=True).click()
+    page.get_by_role("button", name="Run", exact=True).click()
+    until(lambda: api(page, "/state")["simulation"]["time_s"] > 22)
+    page.get_by_role("button", name="Pause").click()
+    assert all(r["distance_m"] > 5 for r in api(page, "/state")["robots"])
+    page.get_by_role("button", name="1x", exact=True).click()
+    page.get_by_label("Battery reads").first.fill("15")
+    page.get_by_role("button", name="Apply fault").first.click()
+    page.get_by_text("Fault active").wait_for()
+    shot(page, "simulation-lab")
+    page.get_by_role("button", name="Restore sensors").first.click()
+
+    open_page(page, "Overview")
+    shot(page, "overview-1366")
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    shot(page, "overview")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    open_page(page, "Telemetry")
+    assert page.locator(".chart canvas").count() == 6
+    page.get_by_text("go_to").first.wait_for()
+    chart = page.locator(".chart canvas").first.bounding_box()
+    page.mouse.move(chart["x"] + chart["width"] * 0.6, chart["y"] + 60)
+    shot(page, "telemetry")
+
+    open_page(page, "Recordings")
+    page.get_by_role("button", name="Stop recording").click()
+    page.get_by_text("complete, stopped by operator").wait_for()
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Both robots CSV").first.click()
+    file = tmp_path / download.value.suggested_filename
+    download.value.save_as(file)
+    rows = list(csv.DictReader(file.open(encoding="utf-8")))
+    assert {r["robot_id"] for r in rows} == {"R01", "R02"} and len(rows) > 200
+    assert {r["source"] for r in rows} == {"simulated"}
+    shot(page, "recordings")
+
+
+def test_message_inspector_shows_real_traffic(page):
+    open_page(page, "Message Inspector")
+    page.get_by_label("Type").select_option("sim.command")
+    page.get_by_role("button", name="Open").first.click()
+    body = page.locator("pre").inner_text()
+    assert '"type": "sim.command"' in body and '"source": "simulated"' in body
+    assert page.get_by_text("local-ipc").count() > 0
+    shot(page, "message-inspector")
+
+
+def test_physical_modes_cannot_be_started(page):
+    open_page(page, "Modes and Settings")
+    for mode in ("hybrid", "hardware"):
+        card = page.get_by_test_id(f"mode-{mode}")
+        card.get_by_text("Not implemented").wait_for()
+        assert card.get_by_role("button").is_disabled()
+    status = page.evaluate("""() => fetch('/api/modes', {method: 'PUT',
+        headers: {'Content-Type': 'application/json'}, body: '{"mode": "hardware"}'}).then(r => r.status)""")
+    assert status == 409
+    shot(page, "operating-modes")
+
+
+def test_a_crashed_robot_is_visible_and_can_be_restarted(page):
+    open_page(page, "System Diagnostics")
+    page.get_by_text("Every required component is running.").wait_for()
+    shot(page, "system-diagnostics")
+    os.kill(robot(page, "R02")["process"]["pid"], 9 if sys.platform != "win32" else 15)
+    page.get_by_text("Needs attention: Sfaroot process failed.").wait_for()
+    page.get_by_text("RUNTIME_FAILED").first.wait_for()
+    assert robot(page, "R01")["process"]["status"] == "running"
+    shot(page, "system-diagnostics-failure")
+    page.get_by_role("button", name="Restart Sfaroot").click()
+    page.get_by_role("button", name="Confirm restart of Sfaroot").click()
+    page.get_by_text("Every required component is running.").wait_for()
+
+
+def test_layout_has_no_horizontal_overflow(page):
+    for width, height in ((1366, 768), (1920, 1080)):
+        page.set_viewport_size({"width": width, "height": height})
+        for link in page.get_by_role("navigation").get_by_role("link").all()[1:9]:
+            link.click()
+            page.wait_for_timeout(150)
+            wide = page.evaluate("""() => { const m = document.querySelector('main');
+                const t = document.querySelector('.topbar');
+                return [m.scrollWidth - m.clientWidth, t.scrollWidth - t.clientWidth]; }""")
+            assert wide == [0, 0], (link.inner_text(), width, wide)
+        open_page(page, "Mission Control")
+        page.wait_for_timeout(200)
+        area = page.get_by_test_id("map-area").bounding_box()
+        assert area["y"] > 60 and area["y"] + area["height"] < height, "the whole area must be visible"
+
+
+def test_shut_down_button_stops_every_process(running, page):
+    """Last on purpose: afterwards the fixture starts nothing, so start again for its own stop."""
+    base, env = running
+    page.set_viewport_size({"width": 1366, "height": 768})
+    open_page(page, "System Diagnostics")
+    page.get_by_role("button", name="Shut down ATHAR").click()
+    page.get_by_role("button", name="Confirm: stop everything").click()
+    page.get_by_text("Connection to ATHAR Core was lost").wait_for(timeout=15_000)
+    until(lambda: "not running" in launcher(env, "stop").stdout)
+    assert launcher(env, "start", "--no-browser").returncode == 0
+    page.get_by_text("Connection to ATHAR Core was lost").wait_for(state="hidden")
