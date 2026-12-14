@@ -19,7 +19,9 @@
 
 | Test | Covers | Last result |
 |---|---|---|
-| `tests/test_message_contracts.py` | CR-02, plus the contract part of CR-03, SR-01, SR-06, OR-02 | 36 passed, 2026-12-14, Windows, Python 3.12.10 |
+| `tests/test_message_contracts.py` | CR-02, plus the contract part of CR-03, SR-01, SR-06, OR-02 | 36 passed, 2026-12-14, locally on Windows and in CI on Windows and Ubuntu, Python 3.12 |
+
+CI (`.github/workflows/ci.yml`) runs them on every pull request and on pushes to `main`.
 
 The contract tests check message **shape** only. Behaviour such as rejecting an expired command is
 not implemented and is tested from P2.

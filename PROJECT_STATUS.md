@@ -9,6 +9,7 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 | Decisions D-05 to D-20 | Accepted (owner); D-15 partly superseded by D-19 | `docs/DECISIONS.md` |
 | Architecture, requirements, MVP, backlog | Proposed | `docs/` |
 | Git and GitHub workflow | Configured | `docs/GIT_WORKFLOW.md` |
+| CI (GitHub Actions) | Software verified | Windows and Ubuntu: 36 passed (pull request 3); broken test turned it red (pull request 4, closed) |
 | SCTNet-S on Colab | Confirmed (reported by the AI team) | Artifacts not in the repository |
 | Simulator, networking, sync, lifecycle, dashboard | Not started | — |
 | Firmware, ROS 2, SLAM | Not started | — |
