@@ -1,6 +1,7 @@
 # ATHAR — Hardware Status
 
-**No hardware is confirmed as selected, purchased, assembled or tested.**
+**No hardware is confirmed as selected, purchased, assembled or tested. It is not ready, and its
+availability date is unknown (D-18). Do not plan against an assumed delivery date.**
 If the team already owns any part, record it here with the exact model and a photo or datasheet.
 
 | Subsystem | Candidate from the brief | Selected part | Status | Blocked by |

@@ -19,7 +19,7 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 | [INTERFACES](docs/INTERFACES.md) | Contracts between robots, AI, mapping and server |
 | [DECISIONS](docs/DECISIONS.md) | What is decided and what is open |
 | [REQUIREMENTS](docs/REQUIREMENTS.md), [TEST_PLAN](docs/TEST_PLAN.md) | What must be true and how it is checked |
-| [MVP](docs/MVP.md), [SPRINT_PLAN](docs/SPRINT_PLAN.md), [TASKS](TASKS.md) | What is being built and when |
+| [MVP](docs/MVP.md), [BACKLOG](docs/BACKLOG.md), [TASKS](TASKS.md) | What is being built and in what order |
 | [GIT_WORKFLOW](docs/GIT_WORKFLOW.md) | Branches, commits, reviews, what never goes in Git |
 | [HARDWARE_STATUS](docs/HARDWARE_STATUS.md), [COMPETITION_PLAN](docs/COMPETITION_PLAN.md) | Physical build and event |
 
@@ -31,7 +31,7 @@ See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 | `communication/` | Message schemas, transport, sync, adaptive policy | P0 |
 | `tests/` | Automated tests | P0 |
 | `simulation/` | Integration simulator, later Gazebo worlds | P1 |
-| `infrastructure/` | Docker Compose, broker configuration, later Terraform | P2 |
+| `infrastructure/` | Broker configuration; other tooling only if approved | P2 |
 | `backend/`, `dashboard/` | Ingest service, operator interface | P3, MVP |
 | `firmware/`, `hardware/` | ESP32 code; CAD, electrical, calculations | P5, P6 |
 | `robotics/`, `mapping/` | Robot agents and ROS 2; SLAM and map fusion | P4, P10 |

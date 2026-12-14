@@ -1,6 +1,6 @@
 # ATHAR — Competition Plan
 
-**Status: Blocked (O-06).** The brief gives a target of April 2027 but not the competition's name,
+**Status: Blocked (O-06).** April 2027 is an external milestone, not a task deadline. The brief does not name the competition,
 so no rule here is verified.
 
 | Needed from the team | Why it matters now |
@@ -11,7 +11,7 @@ so no rule here is verified.
 | Radio and frequency rules | Robot access point and any LoRa |
 | Autonomy, teleoperation and operator rules | Dashboard and control design |
 | Arena, terrain and victim representation | Motors, sensors and AI classes |
-| Scoring and required documents | Sprint priorities |
+| Scoring and required documents | Backlog priorities |
 | Team eligibility and size | Registration |
 
 ## Working assumptions until the rulebook arrives

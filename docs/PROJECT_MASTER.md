@@ -17,8 +17,8 @@ Last updated: 2026-12-14 (P0).
 | Secondary robot | Sfaroot — سفروت — `R02`, ROS namespace `/sfaroot` |
 | Institution | MTI University, Faculty of Engineering, Communications Engineering |
 | Team | Five members; owner role: system integration, networking, cloud, engineering review |
-| Competition | April 2027 — **competition name, rules and dates not yet supplied** |
-| Graduation delivery | May 2027 |
+| Competition (external milestone) | April 2027 — **competition name, rules and dates not yet supplied** |
+| Graduation delivery (external milestone) | May 2027 |
 | Domain | Civilian disaster response, hazardous inspection, search and rescue only |
 
 ## 2. Problem and proposed solution (§3, §4)
@@ -53,6 +53,7 @@ alone or from 2D LiDAR alone, or that semantic masks are always smaller than com
 |---|---|
 | Dataset, segmentation model, training, accuracy, learned features, semantic codec, optimisation and export | AI team (external dependency) |
 | Architecture, simulation, firmware, ROS 2, navigation, SLAM integration, networking, buffering, semantic **transport**, cloud, DevOps, dashboard, monitoring, security, tests, documentation | This repository's engineering work |
+| Task discussion, approval and assignment | Owner |
 | Purchasing, construction, wiring, physical tests, final engineering approval | Human team |
 | Backend and dashboard interfaces | Shared; responsible team members **not yet named** |
 
@@ -91,16 +92,19 @@ alone or from 2D LiDAR alone, or that semantic masks are always smaller than com
 All modes carry the same depth and pose, and byte counts include geometry, metadata, fallback
 images and retransmissions. RGB fallback is a policy within a mode, not a fourth mode.
 
-## 8. Roadmap (§34)
+## 8. Roadmap (§34, changed by D-17 to D-20)
+
+Phases name areas of work, **not a schedule and not permission to start**. Development is software
+first and task by task.
 
 P0 foundation · P1 two-robot integration simulator · P2 local networking and commands · P3
 buffering and synchronisation · P4 full lifecycle · P5 firmware · P6 mechanical, recovery and
 power design · P7 ROS 2 and physics simulation · P8 localisation, navigation, exploration · P9
 rendezvous and docking · P10 SLAM baseline · P11 AI interface and semantic transport · P12
 adaptive communication and benchmarking · P13 dashboard, monitoring, security · P14 local
-deployment, CI, automation · P15 AWS and cost · P16 physical integration and competition.
+deployment, CI, automation (CI only, rest optional) · P15 AWS and cost (optional) · P16 physical integration and competition.
 
-What is actually attempted in the sprint is in [SPRINT_PLAN.md](SPRINT_PLAN.md); the MVP
+Priorities and dependencies are in [BACKLOG.md](BACKLOG.md); the MVP
 definition is in [MVP.md](MVP.md).
 
 ## 9. Development environment (inspected 2026-12-14)
@@ -121,7 +125,8 @@ Consequences:
   CUDA 11.3 predates this GPU generation. Expect that environment to need CPU mode or a port to
   PyTorch 2.7+ with CUDA 12.8+. Not tested here.
 - 7 GB in WSL is tight for Gazebo, ROS 2 and containers together; measure before P7.
-- Development is x86-64 and the Raspberry Pi and M1 are ARM64, so container images need both.
+- Development is x86-64 and the Raspberry Pi and M1 are ARM64, so anything compiled must be
+  built for both.
 
 ## 10. References
 
