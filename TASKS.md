@@ -12,7 +12,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-001 | GitHub integration and workflow; foundation commit | Owner approves the first push to `main` | Done: `3ee9b14` pushed |
 | ATH-003 | Record the owner's acceptance of D-05 to D-15 | Owner merges the pull request | In review |
 | ATH-004 | Task-based, software-first policy | No day-based schedule left in living documents; decisions recorded; tests still pass | In review |
-| ATH-002 | CI running the contract tests | Green on clean Windows and Ubuntu runners; red on a broken test | Doing |
+| ATH-002 | CI running the contract tests | Green on clean Windows and Ubuntu runners; red on a broken test | In review |
 
 ## Owner and team inputs
 
