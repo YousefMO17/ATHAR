@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "msg_id": "0000100a-0000-4000-8000-000000000000",
+  "type": "sync.status",
+  "sender_id": "R01",
+  "mission_id": "M-DEMO",
+  "sortie_id": "S-001",
+  "session_id": "00000007-0000-4000-8000-000000000000",
+  "stream_id": "R01.sync.status",
+  "seq": 10,
+  "ts": "2026-12-14T18:00:00.000Z",
+  "time_basis": "synced",
+  "source": "simulated",
+  "replayed": false,
+  "priority": "operational",
+  "payload": {
+    "manifest_id": "00000050-0000-4000-8000-000000000000",
+    "phase": "complete",
+    "required_total": 1,
+    "required_verified": 1,
+    "failed_file_ids": []
+  }
+}

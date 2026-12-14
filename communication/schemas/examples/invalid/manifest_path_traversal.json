@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "msg_id": "00001009-0000-4000-8000-000000000000",
+  "type": "sync.manifest",
+  "sender_id": "R02",
+  "mission_id": "M-DEMO",
+  "sortie_id": "S-001",
+  "session_id": "00000007-0000-4000-8000-000000000000",
+  "stream_id": "R02.sync.manifest",
+  "seq": 9,
+  "ts": "2026-12-14T18:00:00.000Z",
+  "time_basis": "synced",
+  "source": "simulated",
+  "replayed": false,
+  "priority": "operational",
+  "payload": {
+    "manifest_id": "00000050-0000-4000-8000-000000000000",
+    "complete": true,
+    "files": [
+      {
+        "file_id": "00000021-0000-4000-8000-000000000000",
+        "name": "../../etc/passwd",
+        "kind": "depth",
+        "size_bytes": 1033,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "required": true
+      }
+    ]
+  }
+}

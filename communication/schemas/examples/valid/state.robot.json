@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "msg_id": "00001001-0000-4000-8000-000000000000",
+  "type": "state.robot",
+  "sender_id": "R02",
+  "mission_id": "M-DEMO",
+  "sortie_id": "S-001",
+  "session_id": "00000007-0000-4000-8000-000000000000",
+  "stream_id": "R02.state.robot",
+  "seq": 1,
+  "ts": "2026-12-14T18:00:00.000Z",
+  "time_basis": "synced",
+  "source": "simulated",
+  "replayed": false,
+  "priority": "operational",
+  "payload": {
+    "state": "READY",
+    "previous": "SELF_CHECK",
+    "reason": "self_check_passed",
+    "link_lost": false,
+    "motors_enabled": false,
+    "faults": []
+  }
+}

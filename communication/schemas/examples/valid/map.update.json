@@ -1,0 +1,35 @@
+{
+  "schema_version": "1.0",
+  "msg_id": "0000100d-0000-4000-8000-000000000000",
+  "type": "map.update",
+  "sender_id": "GS",
+  "mission_id": "M-DEMO",
+  "sortie_id": "S-001",
+  "session_id": "00000007-0000-4000-8000-000000000000",
+  "stream_id": "GS.map.update",
+  "seq": 13,
+  "ts": "2026-12-14T18:00:00.000Z",
+  "time_basis": "synced",
+  "source": "simulated",
+  "replayed": false,
+  "priority": "mapping",
+  "frame": "map",
+  "payload": {
+    "map_id": "00000060-0000-4000-8000-000000000000",
+    "map_version": 2,
+    "base_version": 1,
+    "kind": "occupancy_2d",
+    "contributors": [
+      "R01",
+      "R02"
+    ],
+    "data": {
+      "file_id": "00000061-0000-4000-8000-000000000000",
+      "encoding": "zstd",
+      "size_bytes": 1097,
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "resolution_m": 0.05,
+    "alignment_uncertainty_m": null
+  }
+}

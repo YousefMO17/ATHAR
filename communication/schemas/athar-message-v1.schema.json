@@ -1,0 +1,1501 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:athar:message:1.0",
+  "title": "ATHAR message v1.0",
+  "description": "Envelope plus typed payload. Behaviour rules are in docs/INTERFACES.md. Status: Proposed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "msg_id",
+    "type",
+    "sender_id",
+    "mission_id",
+    "sortie_id",
+    "session_id",
+    "stream_id",
+    "seq",
+    "ts",
+    "time_basis",
+    "source",
+    "replayed",
+    "priority",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "msg_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "type": {
+      "enum": [
+        "heartbeat",
+        "state.robot",
+        "state.sortie",
+        "telemetry.pose",
+        "telemetry.battery",
+        "telemetry.link",
+        "event",
+        "command",
+        "command.ack",
+        "sync.manifest",
+        "sync.status",
+        "frame.bundle",
+        "ai.segmentation",
+        "map.update"
+      ]
+    },
+    "sender_id": {
+      "enum": [
+        "R01",
+        "R02",
+        "GS"
+      ]
+    },
+    "mission_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sortie_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "session_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "stream_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ts": {
+      "$ref": "#/$defs/ts"
+    },
+    "time_basis": {
+      "enum": [
+        "synced",
+        "unsynced"
+      ]
+    },
+    "source": {
+      "enum": [
+        "physical",
+        "simulated",
+        "synthetic"
+      ]
+    },
+    "replayed": {
+      "type": "boolean"
+    },
+    "priority": {
+      "enum": [
+        "critical",
+        "operational",
+        "mapping",
+        "normal",
+        "optional"
+      ]
+    },
+    "frame": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ttl_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60000
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "heartbeat"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.heartbeat"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "state.robot"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.state.robot"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "state.sortie"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.state.sortie"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "telemetry.pose"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.telemetry.pose"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "telemetry.battery"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.telemetry.battery"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "telemetry.link"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.telemetry.link"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "event"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.event"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "command"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.command"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "command.ack"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.command.ack"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sync.manifest"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.sync.manifest"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sync.status"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.sync.status"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "frame.bundle"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.frame.bundle"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "ai.segmentation"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.ai.segmentation"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "map.update"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload.map.update"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "telemetry.pose",
+              "frame.bundle",
+              "map.update"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "frame"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "command"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ttl_ms"
+        ],
+        "properties": {
+          "replayed": {
+            "const": false
+          },
+          "sender_id": {
+            "enum": [
+              "R01",
+              "GS"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "ts": {
+      "description": "UTC, RFC 3339, trailing Z",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+    },
+    "pose2d": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x_m",
+        "y_m",
+        "yaw_rad"
+      ],
+      "properties": {
+        "x_m": {
+          "type": "number"
+        },
+        "y_m": {
+          "type": "number"
+        },
+        "yaw_rad": {
+          "type": "number"
+        }
+      }
+    },
+    "pose3d": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "position_m",
+        "quaternion_xyzw"
+      ],
+      "properties": {
+        "position_m": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number"
+          }
+        },
+        "quaternion_xyzw": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "blob": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_id",
+        "encoding",
+        "size_bytes",
+        "sha256"
+      ],
+      "properties": {
+        "file_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "encoding": {
+          "enum": [
+            "jpeg",
+            "png",
+            "webp",
+            "zstd",
+            "raw"
+          ]
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "file_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_id",
+        "name",
+        "kind",
+        "size_bytes",
+        "sha256",
+        "required"
+      ],
+      "properties": {
+        "file_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*$"
+        },
+        "kind": {
+          "enum": [
+            "rgb",
+            "depth",
+            "mask",
+            "features",
+            "map",
+            "log",
+            "events",
+            "other"
+          ]
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "robot_state": {
+      "enum": [
+        "BOOTING",
+        "SELF_CHECK",
+        "READY",
+        "DEPLOYING",
+        "EXPLORING",
+        "RETURNING",
+        "DOCKING",
+        "SECURED",
+        "SYNCING",
+        "HALTING",
+        "SAFE_STOP",
+        "FAULT"
+      ]
+    },
+    "sortie_state": {
+      "enum": [
+        "DOCKED_OFF",
+        "WAKING",
+        "PREPARING",
+        "DEPLOYING",
+        "COOPERATING",
+        "RENDEZVOUS",
+        "RECOVERING",
+        "SECURED",
+        "SYNCING",
+        "POWERING_DOWN",
+        "SORTIE_ABORTED",
+        "MECH_FAULT",
+        "R02_UNRECOVERED",
+        "SYNC_INCOMPLETE",
+        "POWER_FAULT"
+      ]
+    },
+    "payload.heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uptime_s",
+        "lifecycle_state",
+        "healthy"
+      ],
+      "properties": {
+        "uptime_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lifecycle_state": {
+          "$ref": "#/$defs/robot_state"
+        },
+        "healthy": {
+          "type": "boolean"
+        }
+      }
+    },
+    "payload.state.robot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "previous",
+        "reason",
+        "link_lost",
+        "motors_enabled",
+        "faults"
+      ],
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/robot_state"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/robot_state"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "link_lost": {
+          "type": "boolean"
+        },
+        "motors_enabled": {
+          "type": "boolean"
+        },
+        "faults": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "payload.state.sortie": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "previous",
+        "reason",
+        "attempt",
+        "plan_version"
+      ],
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/sortie_state"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sortie_state"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "plan_version": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "payload.telemetry.pose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pose",
+        "linear_mps",
+        "angular_radps",
+        "localization_confidence",
+        "map_version"
+      ],
+      "properties": {
+        "pose": {
+          "$ref": "#/$defs/pose2d"
+        },
+        "linear_mps": {
+          "type": "number"
+        },
+        "angular_radps": {
+          "type": "number"
+        },
+        "localization_confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "map_version": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "payload.telemetry.battery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "soc_pct",
+        "voltage_v",
+        "current_a",
+        "charging"
+      ],
+      "properties": {
+        "soc_pct": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "voltage_v": {
+          "type": "number",
+          "minimum": 0
+        },
+        "current_a": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "charging": {
+          "type": "boolean"
+        }
+      }
+    },
+    "payload.telemetry.link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "link",
+        "mode",
+        "rtt_ms",
+        "throughput_bps",
+        "loss_pct",
+        "queue_depth",
+        "oldest_queued_s"
+      ],
+      "properties": {
+        "link": {
+          "enum": [
+            "link1",
+            "link2"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "good",
+            "limited",
+            "poor",
+            "disconnected"
+          ]
+        },
+        "rtt_ms": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "throughput_bps": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "loss_pct": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "queue_depth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "oldest_queued_s": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "payload.event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "code",
+        "severity",
+        "detail"
+      ],
+      "properties": {
+        "event_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]+$"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "pose": {
+          "$ref": "#/$defs/pose2d"
+        },
+        "evidence_file_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        }
+      }
+    },
+    "payload.command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command_id",
+        "target",
+        "name",
+        "params"
+      ],
+      "properties": {
+        "command_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "target": {
+          "enum": [
+            "R01",
+            "R02"
+          ]
+        },
+        "name": {
+          "enum": [
+            "STOP",
+            "PREPARE_DEPLOY",
+            "ASSIGN_ZONE",
+            "SET_RENDEZVOUS",
+            "RETURN",
+            "START_DOCKING",
+            "DISABLE_MOTORS",
+            "REQUEST_MANIFEST",
+            "SHUTDOWN",
+            "SET_STREAM_RATE"
+          ]
+        },
+        "params": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "ASSIGN_ZONE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "plan_version",
+                  "zone",
+                  "fallback_pose",
+                  "return_deadline_s",
+                  "min_return_soc_pct"
+                ],
+                "properties": {
+                  "plan_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "zone": {
+                    "type": "array",
+                    "minItems": 3,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  "fallback_pose": {
+                    "$ref": "#/$defs/pose2d"
+                  },
+                  "return_deadline_s": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "min_return_soc_pct": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "SET_RENDEZVOUS"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "plan_version",
+                  "pose",
+                  "deadline_s"
+                ],
+                "properties": {
+                  "plan_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "pose": {
+                    "$ref": "#/$defs/pose2d"
+                  },
+                  "deadline_s": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "SET_STREAM_RATE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "stream_id",
+                  "rate_hz"
+                ],
+                "properties": {
+                  "stream_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "rate_hz": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "payload.command.ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command_id",
+        "status",
+        "reason"
+      ],
+      "properties": {
+        "command_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "status": {
+          "enum": [
+            "accepted",
+            "rejected",
+            "executing",
+            "completed",
+            "failed"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "expired",
+                "wrong_session",
+                "duplicate",
+                "out_of_order",
+                "clock_unsynced",
+                "invalid",
+                "unauthorized",
+                "unsafe_state",
+                "execution_error"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "rejected",
+                  "failed"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "payload.sync.manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manifest_id",
+        "complete",
+        "files"
+      ],
+      "properties": {
+        "manifest_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file_entry"
+          }
+        }
+      }
+    },
+    "payload.sync.status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manifest_id",
+        "phase",
+        "required_total",
+        "required_verified",
+        "failed_file_ids"
+      ],
+      "properties": {
+        "manifest_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "phase": {
+          "enum": [
+            "comparing",
+            "transferring",
+            "verifying",
+            "complete",
+            "incomplete"
+          ]
+        },
+        "required_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "required_verified": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed_file_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        }
+      }
+    },
+    "payload.frame.bundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame_id",
+        "mode",
+        "captured_at",
+        "camera_frame",
+        "camera_pose",
+        "intrinsics",
+        "depth",
+        "depth_scale_m",
+        "fallback_reason"
+      ],
+      "properties": {
+        "frame_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        "captured_at": {
+          "$ref": "#/$defs/ts"
+        },
+        "camera_frame": {
+          "type": "string",
+          "minLength": 1
+        },
+        "camera_pose": {
+          "$ref": "#/$defs/pose3d"
+        },
+        "intrinsics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "width",
+            "height",
+            "fx",
+            "fy",
+            "cx",
+            "cy"
+          ],
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "fx": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "fy": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "cx": {
+              "type": "number"
+            },
+            "cy": {
+              "type": "number"
+            }
+          }
+        },
+        "depth": {
+          "$ref": "#/$defs/blob"
+        },
+        "depth_scale_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rgb": {
+          "$ref": "#/$defs/blob"
+        },
+        "mask": {
+          "$ref": "#/$defs/blob"
+        },
+        "class_map_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "features": {
+          "$ref": "#/$defs/blob"
+        },
+        "codec_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "low_confidence",
+                "unfamiliar_scene",
+                "mapping_need",
+                "operator_request",
+                "insufficient_information"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "A"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "rgb"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "B"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "mask",
+              "class_map_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "C"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "features",
+              "codec_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "B",
+                  "C"
+                ]
+              },
+              "fallback_reason": {
+                "type": "null"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "rgb"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "fallback_reason": {
+                "type": "string"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "rgb"
+            ]
+          }
+        }
+      ]
+    },
+    "payload.ai.segmentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame_id",
+        "model_id",
+        "model_version",
+        "class_map_id",
+        "mask",
+        "width",
+        "height",
+        "mean_confidence",
+        "inference_ms",
+        "ran_on",
+        "class_area_pct"
+      ],
+      "properties": {
+        "frame_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "class_map_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mask": {
+          "$ref": "#/$defs/blob"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mean_confidence": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "inference_ms": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ran_on": {
+          "enum": [
+            "R01",
+            "R02",
+            "GS",
+            "external"
+          ]
+        },
+        "class_area_pct": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[0-9]+$"
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    "payload.map.update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "map_id",
+        "map_version",
+        "base_version",
+        "kind",
+        "contributors",
+        "data",
+        "resolution_m",
+        "alignment_uncertainty_m"
+      ],
+      "properties": {
+        "map_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "map_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "base_version": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "enum": [
+            "occupancy_2d",
+            "pointcloud_3d",
+            "semantic_3d"
+          ]
+        },
+        "contributors": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "R01",
+              "R02"
+            ]
+          }
+        },
+        "data": {
+          "$ref": "#/$defs/blob"
+        },
+        "resolution_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "alignment_uncertainty_m": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

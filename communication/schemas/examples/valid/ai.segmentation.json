@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "msg_id": "0000100c-0000-4000-8000-000000000000",
+  "type": "ai.segmentation",
+  "sender_id": "R01",
+  "mission_id": "M-DEMO",
+  "sortie_id": "S-001",
+  "session_id": "00000007-0000-4000-8000-000000000000",
+  "stream_id": "R01.ai.segmentation",
+  "seq": 12,
+  "ts": "2026-12-14T18:00:00.000Z",
+  "time_basis": "synced",
+  "source": "synthetic",
+  "replayed": false,
+  "priority": "mapping",
+  "payload": {
+    "frame_id": "f-000120",
+    "model_id": "synthetic-fixture",
+    "model_version": "0",
+    "class_map_id": "ade20k-150",
+    "mask": {
+      "file_id": "00000023-0000-4000-8000-000000000000",
+      "encoding": "png",
+      "size_bytes": 1035,
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "width": 640,
+    "height": 480,
+    "mean_confidence": null,
+    "inference_ms": null,
+    "ran_on": "external",
+    "class_area_pct": {
+      "0": 60.0,
+      "3": 40.0
+    }
+  }
+}

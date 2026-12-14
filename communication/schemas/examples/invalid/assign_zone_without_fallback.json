@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "msg_id": "00001007-0000-4000-8000-000000000000",
+  "type": "command",
+  "sender_id": "R01",
+  "mission_id": "M-DEMO",
+  "sortie_id": "S-001",
+  "session_id": "00000007-0000-4000-8000-000000000000",
+  "stream_id": "R01.command",
+  "seq": 7,
+  "ts": "2026-12-14T18:00:00.000Z",
+  "time_basis": "synced",
+  "source": "simulated",
+  "replayed": false,
+  "priority": "critical",
+  "ttl_ms": 2000,
+  "payload": {
+    "command_id": "00000030-0000-4000-8000-000000000000",
+    "target": "R02",
+    "name": "ASSIGN_ZONE",
+    "params": {
+      "plan_version": 1,
+      "zone": [
+        [
+          0,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          0,
+          4
+        ]
+      ],
+      "return_deadline_s": 300,
+      "min_return_soc_pct": 35
+    }
+  }
+}

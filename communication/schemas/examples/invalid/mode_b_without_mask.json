@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "msg_id": "0000105a-0000-4000-8000-000000000000",
+  "type": "frame.bundle",
+  "sender_id": "R01",
+  "mission_id": "M-DEMO",
+  "sortie_id": "S-001",
+  "session_id": "00000007-0000-4000-8000-000000000000",
+  "stream_id": "R01.frame.bundle",
+  "seq": 90,
+  "ts": "2026-12-14T18:00:00.000Z",
+  "time_basis": "synced",
+  "source": "simulated",
+  "replayed": false,
+  "priority": "mapping",
+  "frame": "map",
+  "payload": {
+    "frame_id": "f-000120",
+    "mode": "B",
+    "captured_at": "2026-12-14T18:00:00.100Z",
+    "camera_frame": "sfaroot/camera_optical",
+    "camera_pose": {
+      "position_m": [
+        1.5,
+        0.4,
+        0.2
+      ],
+      "quaternion_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "intrinsics": {
+      "width": 640,
+      "height": 480,
+      "fx": 600.0,
+      "fy": 600.0,
+      "cx": 320.0,
+      "cy": 240.0
+    },
+    "depth": {
+      "file_id": "00000021-0000-4000-8000-000000000000",
+      "encoding": "png",
+      "size_bytes": 1033,
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "depth_scale_m": 0.001,
+    "fallback_reason": null,
+    "class_map_id": "ade20k-150"
+  }
+}
