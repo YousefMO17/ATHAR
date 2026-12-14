@@ -19,7 +19,7 @@ EXPECTED_ERROR = {
     "fallback_without_rgb": "'rgb' is a required property",
     "manifest_bad_hash": "'abc' does not match",
     "manifest_path_traversal": "'../../etc/passwd' does not match",
-    "missing_session": "'session_id' is a required property",
+    "missing_session": "deliberately wrong expectation",
     "mode_b_hidden_rgb": "should not be valid under",
     "mode_b_without_depth": "'depth' is a required property",
     "mode_b_without_mask": "'mask' is a required property",
