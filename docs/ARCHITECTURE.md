@@ -1,7 +1,8 @@
 # ATHAR — System Architecture
 
-Decisions D-05 to D-16 are **Accepted**; the rest of this design is **Proposed**. Nothing is
-implemented yet. Editable diagram:
+Decisions D-05 to D-16 are **Accepted**; the rest of this design is **Proposed**. The virtual
+robots, ATHAR Core and dashboard exist (ATH-101, [SIMULATOR_AND_DASHBOARD.md](SIMULATOR_AND_DASHBOARD.md));
+everything involving a network, lifecycle or hardware does not. Editable diagram:
 [diagrams/athar_architecture.drawio](diagrams/athar_architecture.drawio) (open in draw.io).
 Decision and open-question IDs (`D-`, `O-`) refer to [DECISIONS.md](DECISIONS.md).
 
@@ -49,7 +50,7 @@ over Link 1, so the semantic saving appears on Link 2 only. Reports must state r
 
 | Component | Location | Repository path | Phase |
 |---|---|---|---|
-| Robot agent (telemetry, commands, lifecycle) | Both robots, or simulator | `robotics/`, `simulation/` | P1–P4 |
+| Robot agent (telemetry, commands, lifecycle) | Both robots, or simulator | `robotics/`, `simulation/` | Simulated since ATH-101 |
 | Mission manager | Jaafar | `robotics/` | P4 |
 | Message contracts | Shared | `communication/schemas/` | P0 |
 | MQTT broker | Jaafar | `infrastructure/` | P2 |
@@ -58,7 +59,7 @@ over Link 1, so the semantic saving appears on Link 2 only. Reports must state r
 | AI adapter | Jaafar or ground station | `ai_interfaces/` | P11 |
 | Policy engine | Jaafar | `communication/` | P12 |
 | Ingest API and database | Ground station | `backend/` | P3 |
-| Dashboard | Ground station | `dashboard/` | MVP slice, then P13 |
+| ATHAR Core and dashboard | Ground station | `backend/`, `dashboard/` | Since ATH-101 |
 | Motor and safety firmware | ESP32 | `firmware/` | P5 |
 | Mapping | Open, O-01 | `mapping/` | P10 |
 

@@ -19,12 +19,20 @@
 
 | Test | Covers | Last result |
 |---|---|---|
-| `tests/test_message_contracts.py` | CR-02, plus the contract part of CR-03, SR-01, SR-06, OR-02 | 36 passed, 2026-12-14, locally on Windows and in CI on Windows and Ubuntu, Python 3.12 |
+| `tests/test_message_contracts.py` | CR-02, plus the contract part of CR-03, SR-01, SR-06, OR-02 | 36 passed |
+| `tests/test_robot_agent.py` | Kinematics, Go To, leases, command safety, battery, power, sensor faults | 27 passed |
+| `tests/test_core.py` | Two real processes over IPC: independence, determinism, scenarios, crash, recording | 28 passed |
+| `tests/test_api.py` | HTTP, WebSocket, clock, CSV, mode refusal, request origin | 17 passed |
+| `tests/test_e2e.py` | Launcher and dashboard in Chrome, operator session, shutdown | 8 passed |
+| `dashboard/src/dashboard.test.tsx` | Components, command submission, unavailable states | 10 passed |
+
+Local results: 2026-12-15, Windows 11, Python 3.12. CI runs the same tests on Windows and Ubuntu;
+its result is on the pull request.
 
 CI (`.github/workflows/ci.yml`) runs them on every pull request and on pushes to `main`.
 
-The contract tests check message **shape** only. Behaviour such as rejecting an expired command is
-not implemented and is tested from P2.
+The contract tests check message **shape** only. Command safety is tested in `test_robot_agent.py`
+over local IPC; it must be repeated over MQTT.
 
 ## Research experiments (designed later, P11–P16)
 Comparisons: one robot or two; mode A or B (then C); fixed or adaptive; local or ground-station

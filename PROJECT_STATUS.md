@@ -1,6 +1,6 @@
 # Project Status
 
-**Updated:** 2026-12-14 · **Foundation complete** · **No implementation task assigned**
+**Updated:** 2026-12-15 · **ATH-101 implemented, in review** · No other task assigned
 Mode of work: software first, task by task, assigned by the owner (D-17 to D-20).
 
 | Area | Status | Evidence |
@@ -11,16 +11,20 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 | Git and GitHub workflow | Configured | `docs/GIT_WORKFLOW.md` |
 | CI (GitHub Actions) | Software verified | Windows and Ubuntu: 36 passed (pull request 3); broken test turned it red (pull request 4, closed) |
 | SCTNet-S on Colab | Confirmed (reported by the AI team) | Artifacts not in the repository |
-| Simulator, networking, sync, lifecycle, dashboard | Not started | — |
+| Two virtual robots, simulation clock, scenarios (ATH-101) | Simulation verified | `tests/test_robot_agent.py`, `tests/test_core.py` |
+| ATHAR Core, dashboard, recording, Windows launcher and shortcut (ATH-101) | Software verified | `tests/test_api.py`, `tests/test_e2e.py`, `dashboard/src/dashboard.test.tsx`; screenshots in `docs/screenshots/` |
+| Hybrid and Hardware modes | Not implemented, refused by the API | `docs/SIMULATOR_AND_DASHBOARD.md` section 8 |
+| MQTT networking, sync, lifecycle | Not started | — |
 | Firmware, ROS 2, SLAM | Not started | — |
 | Docker, AWS, Terraform, monitoring tools | Optional, not planned | D-19 |
 | Hardware | Not ready; availability date unknown | `docs/HARDWARE_STATUS.md` |
 
 ## Unresolved
 Mapping architecture and location (O-01), hardware configuration (O-02, O-03, O-04, O-07, O-09),
-AI-team outputs (O-05), competition rules (O-06), subsystem owners (O-12), development broker (O-14).
+AI-team outputs (O-05), competition rules (O-06), subsystem owners (O-12), development broker (O-14), motion commands in the contract (O-15).
 
 ## Handoff
+- Start with `docs/SIMULATOR_AND_DASHBOARD.md`. All later work extends this one application (D-21).
 - Wait for the owner to assign a task with acceptance criteria. Do not pick one from the backlog.
 - `origin` is https://github.com/YousefMO17/ATHAR, **public** by owner decision. Follow
   `docs/GIT_WORKFLOW.md`.

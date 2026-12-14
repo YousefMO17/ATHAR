@@ -1,0 +1,6 @@
+# Runtime. jsonschema: contracts. fastapi, uvicorn, websockets: ATHAR Core (ATH-101).
+jsonschema==4.23.0
+fastapi==0.168.1
+pydantic==2.14.4
+uvicorn==0.57.0
+websockets==17.4

@@ -14,11 +14,10 @@ Order below is a recommendation, never permission to start. The owner may reorde
 
 | ID | Item | Depends on | Accepted when |
 |---|---|---|---|
-| ATH-101 | Simulator core: clock, seed, scenarios, message builder | Contracts v1.0 | Same seed gives identical output |
-| ATH-102 | Jaafar and Sfaroot as separate simulated processes | ATH-101 | All messages validate; both move independently |
-| ATH-103 | Fault injection: link, sensor, battery, process kill | ATH-102 | Each fault reproducible from a scenario |
-| ATH-104 | Scenario runner and report | ATH-103 | Runs unattended, returns pass or fail |
-| ATH-201 | Robot-to-robot networking: broker, credentials, access rules | ATH-102, O-14 | MVP-10 |
+| ATH-101 | Interactive simulator and command center. Also covers the old ATH-102 and the dashboard | Contracts v1.0 | Implemented, in review |
+| ATH-103 | Remaining fault injection: link faults, faults inside a scenario script | ATH-201 for link faults | Each fault reproducible from a scenario |
+| ATH-104 | Unattended scenario report with pass or fail | ATH-101 | Runs unattended, returns pass or fail |
+| ATH-201 | Robot-to-robot networking: broker, credentials, access rules | ATH-101, O-14 | MVP-10 |
 | ATH-202 | Command handling and safety checks | ATH-201 | MVP-03, MVP-04 |
 | ATH-301 | Durable store and offline queue | ATH-201 | MVP-07 |
 | ATH-302 | Resumable file transfer with integrity checks | ATH-301 | MVP-05 |
@@ -29,7 +28,7 @@ Order below is a recommendation, never permission to start. The owner may reorde
 
 | Item | Depends on | Accepted when |
 |---|---|---|
-| Minimal dashboard | ATH-401, O-12 | MVP-13 |
+| Dashboard views for sortie, sync and links | ATH-401 | MVP-13 |
 | Semantic transport, modes A and B, with byte report | ATH-302; AI-team samples or labelled fixtures (O-05) | MVP-12 |
 | Clean-checkout run of the whole MVP | All above | MVP-14 |
 
@@ -50,12 +49,12 @@ Docker, AWS, Terraform, Prometheus, Grafana and similar tools enter the backlog 
 approved requirement that needs them.
 
 ## Decisions and inputs from people
-None of these block ATH-101 to ATH-104.
+O-15 (motion commands in the contract) blocks driving a physical Sfaroot, not MQTT itself.
 
 | Input | Blocks |
 |---|---|
 | O-14 development broker | ATH-201 |
-| O-12 backend and dashboard owners | Dashboard |
+| O-12 backend and dashboard maintainers | Sharing the work |
 | O-05 AI-team samples | Real-data part of MVP-12 |
 | O-06 competition rulebook | Hardware choice, demo design |
 | O-02 and related hardware choices | Firmware, mechanical and physical work |

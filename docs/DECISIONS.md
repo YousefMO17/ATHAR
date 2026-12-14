@@ -27,6 +27,11 @@
 | D-18 | Software first: simulation, robot-to-robot communication, commands, data exchange, offline recovery, synchronisation | Hardware is not ready and its date is unknown | Accepted (owner, 2026-12-14) |
 | D-19 | Docker, AWS, Terraform, advanced monitoring and similar tools need an approved requirement first | Avoid unjustified complexity | Accepted (owner, 2026-12-14) |
 | D-20 | The owner approves and assigns every task; Claude Code implements, tests, documents, then stops | The owner must understand each engineering decision | Accepted (owner, 2026-12-14) |
+| D-21 | Dashboard-driven development: one command center that every later subsystem extends | The owner works through the dashboard, and it becomes the graduation application | Accepted (owner, ATH-101) |
+| D-22 | FastAPI backend and React, TypeScript, Vite dashboard served from the same local address; uPlot for charts, SVG for the map | Named in the ATH-101 assignment; works offline after setup | Accepted (owner, ATH-101) |
+| D-23 | Each virtual robot is its own process; local IPC behind a `Transport` interface until MQTT | Real process separation without choosing a broker yet | Accepted (owner, ATH-101) |
+| D-24 | Robot processes advance in lockstep on a tick counter owned by Core | Repeatable experiments | Implementation choice in ATH-101, reversible |
+| D-25 | Node.js for building comes from PATH, or from a pip package inside `.venv` | No system-wide installation or administrator rights | Implementation choice in ATH-101, reversible |
 
 D-17 to D-20 supersede the conflicting parts of the brief: the 30-day sprint (§2, §34, §38), and
 the default use of Docker, Terraform, AWS and monitoring tools (§25 to §27).
@@ -97,7 +102,8 @@ later. **Needed before:** firmware protocol work.
 LoRa and UWB: **Deferred**. Wi-Fi first. Any later use needs a check of Egyptian frequency rules.
 
 ### O-12 Backend and dashboard ownership
-The brief refers to responsible team members but does not name them. **Needed before:** dashboard work.
+The brief refers to responsible team members but does not name them. ATH-101 was assigned directly by the owner, so the
+dashboard now exists; naming maintainers is still open. **Needed before:** sharing the work.
 
 ### O-13 Sfaroot emergency stop
 The brief requires an independent physical E-stop on Jaafar only. Sfaroot moves by itself, so it
@@ -108,3 +114,9 @@ motor rail, plus the ESP32 watchdog. **Needed before:** Sfaroot power design.
 D-13 selects Mosquitto, but Docker is now optional (D-19) and Mosquitto is not installed.
 Options: (a) native Mosquitto on Windows, (b) Mosquitto in WSL2, (c) an approved Docker use.
 **Recommendation:** (a), which fits the Windows-first rule. **Needed before:** ATH-201.
+
+### O-15 Motion commands in the cross-device contract
+Contract v1.0 has no manual motion, go-to or `cancelled` status. ATH-101 keeps them in a
+simulator-only schema. Options: (a) amend v1 as listed in INTERFACES section 9, (b) keep Sfaroot
+goal-only and never drive it manually over the network. **Recommendation:** (a), with leases kept
+mandatory. **Needed before:** driving a physical Sfaroot from the dashboard.

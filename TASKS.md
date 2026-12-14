@@ -10,9 +10,10 @@ States: Todo, Doing, In review, Done, Blocked.
 |---|---|---|---|
 | ATH-000 | P0 foundation | All P0 documents present, contract tests pass | Done |
 | ATH-001 | GitHub integration and workflow; foundation commit | Owner approves the first push to `main` | Done: `3ee9b14` pushed |
-| ATH-003 | Record the owner's acceptance of D-05 to D-15 | Owner merges the pull request | In review |
-| ATH-004 | Task-based, software-first policy | No day-based schedule left in living documents; decisions recorded; tests still pass | In review |
-| ATH-002 | CI running the contract tests | Green on clean Windows and Ubuntu runners; red on a broken test | In review |
+| ATH-003 | Record the owner's acceptance of D-05 to D-15 | Owner merges the pull request | Done: merged in `8fa9b1b` |
+| ATH-004 | Task-based, software-first policy | No day-based schedule left in living documents; decisions recorded; tests still pass | Done: merged in `d75a04c` |
+| ATH-002 | CI running the contract tests | Green on clean Windows and Ubuntu runners; red on a broken test | Done: merged in `485735e` |
+| ATH-101 | Interactive two-robot simulator and command center, desktop shortcut | Assignment section 34; `docs/SIMULATOR_AND_DASHBOARD.md` | In review |
 
 ## Owner and team inputs
 
@@ -20,11 +21,12 @@ States: Todo, Doing, In review, Done, Blocked.
 |---|---|---|---|
 | H-01 | Review D-05 to D-15 | — | Done: accepted 2026-12-14 |
 | H-02 | Competition name and rulebook (O-06) | Hardware freeze, demo design | Todo |
-| H-03 | Backend and dashboard owners (O-12) | Dashboard | Todo |
+| H-03 | Backend and dashboard maintainers (O-12) | Sharing the work | Todo |
 | H-04 | Hardware inputs in HARDWARE_STATUS (O-02) | Mechanical and electrical design | Todo |
 | H-05 | Send the INTERFACES §6 request to the AI team (O-05) | Real masks in MVP-12 | Todo |
 | H-06 | Decide O-03, O-07, O-08, O-09, O-13 | Firmware and purchasing | Todo |
 | H-07 | Decide O-14, development broker | ATH-201 | Todo |
+| H-08 | Decide O-15, motion commands in the contract | Driving a physical Sfaroot | Todo |
 
 ## Deferred
 LoRa, UWB, mode C codec, AWS deployment, Kubernetes, battery charging in the dock.

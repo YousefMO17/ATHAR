@@ -57,4 +57,6 @@ communication. Graduation project, MTI University, Communications Engineering.
 ## Commands
 Native Windows PowerShell is the default; use WSL2 Ubuntu only when a task needs Linux. Run from the repository root (Python 3.12):
 - Setup: `py -3.12 -m venv .venv; .venv\Scripts\python -m pip install -r requirements-dev.txt`
-- Test: `.venv\Scripts\python -m pytest`
+- Test: `.venv\Scripts\python -m pytest` (add `-m "not e2e"` to skip the browser tests)
+- Dashboard, in `dashboard/` with `.venv\Scripts` on PATH: `npm ci`, `npm test`, `npm run build`
+- Run: `Start-ATHAR.bat`, `Stop-ATHAR.bat`. How it works: `docs/SIMULATOR_AND_DASHBOARD.md`
