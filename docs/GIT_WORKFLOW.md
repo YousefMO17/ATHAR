@@ -5,6 +5,9 @@ Claude Code session.
 
 Repository: <https://github.com/YousefMO17/ATHAR> · Remote: `origin` · Main branch: `main`
 
+**The repository is public** (owner decision, 2026-12-14). Everything pushed, on any branch, is
+visible to anyone and may be copied even if it is deleted later.
+
 ## Environment
 Native Windows with PowerShell is the default. Use Ubuntu WSL2 only when a task needs Linux, such
 as ROS 2 or Gazebo, and say so in the task.

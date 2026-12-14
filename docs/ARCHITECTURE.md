@@ -1,6 +1,7 @@
 # ATHAR — System Architecture
 
-Status of everything here: **Proposed**. Nothing is implemented yet. Editable diagram:
+Decisions D-05 to D-16 are **Accepted**; the rest of this design is **Proposed**. Nothing is
+implemented yet. Editable diagram:
 [diagrams/athar_architecture.drawio](diagrams/athar_architecture.drawio) (open in draw.io).
 Decision and open-question IDs (`D-`, `O-`) refer to [DECISIONS.md](DECISIONS.md).
 

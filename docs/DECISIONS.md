@@ -11,17 +11,17 @@
 | D-02 | Two separate links; robot-to-robot works without Internet | Disaster sites have no guaranteed uplink | Set by brief §16 |
 | D-03 | Cloud never in control or safety loops | Latency and outage | Set by brief §25 |
 | D-04 | Integration simulator before physics simulator | Integration bugs are cheaper to find first | Set by brief §13 |
-| D-05 | MQTT 5 for small messages, HTTP with resumable checksummed transfer for files | MQTT has message expiry and session control; HTTP is simple to debug and resume. gRPC adds tooling without a demonstrated need | Proposed |
-| D-06 | JSON Schema is the single source of truth for messages; JSON on the wire at first | Readable, language-neutral, testable. Move pose to a binary encoding only if measured overhead matters | Proposed |
-| D-07 | Commands need a live session ID, a TTL and a sequence number, and an application ACK | Prevents replay after reconnect even when clocks are wrong | Proposed |
-| D-08 | Python 3.12 for simulator, agents and backend | Installed on Windows and in Ubuntu 24.04; also the Jazzy Python | Proposed |
-| D-09 | SQLite on robots and for the local backend; PostgreSQL only when concurrent server use needs it | No server to run on the edge | Proposed |
-| D-10 | ROS 2 Jazzy, Ubuntu 24.04, Gazebo Harmonic | WSL already has 24.04; this is the documented pairing | Proposed |
-| D-11 | Each robot runs its own ROS 2 graph; inter-robot traffic uses our contracts, not DDS over Wi-Fi | DDS discovery over lossy Wi-Fi is fragile and would bypass our byte accounting and policies | Proposed |
-| D-12 | Jaafar is mission clock master | No NTP without Internet | Proposed |
-| D-13 | Mosquitto as broker | Small, ARM64-friendly, supports MQTT 5, ACLs and bridging | Proposed |
-| D-14 | Link loss is a flag with per-state behaviour, not a state | Avoids losing the underlying lifecycle state | Proposed |
-| D-15 | Development services in Docker Compose; firmware and hardware-facing ROS 2 native | Reproducible services without fighting device access | Proposed |
+| D-05 | MQTT 5 for small messages, HTTP with resumable checksummed transfer for files | MQTT has message expiry and session control; HTTP is simple to debug and resume. gRPC adds tooling without a demonstrated need | Accepted (owner, 2026-12-14) |
+| D-06 | JSON Schema is the single source of truth for messages; JSON on the wire at first | Readable, language-neutral, testable. Move pose to a binary encoding only if measured overhead matters | Accepted (owner, 2026-12-14) |
+| D-07 | Commands need a live session ID, a TTL and a sequence number, and an application ACK | Prevents replay after reconnect even when clocks are wrong | Accepted (owner, 2026-12-14) |
+| D-08 | Python 3.12 for simulator, agents and backend | Installed on Windows and in Ubuntu 24.04; also the Jazzy Python | Accepted (owner, 2026-12-14) |
+| D-09 | SQLite on robots and for the local backend; PostgreSQL only when concurrent server use needs it | No server to run on the edge | Accepted (owner, 2026-12-14) |
+| D-10 | ROS 2 Jazzy, Ubuntu 24.04, Gazebo Harmonic | WSL already has 24.04; this is the documented pairing | Accepted (owner, 2026-12-14) |
+| D-11 | Each robot runs its own ROS 2 graph; inter-robot traffic uses our contracts, not DDS over Wi-Fi | DDS discovery over lossy Wi-Fi is fragile and would bypass our byte accounting and policies | Accepted (owner, 2026-12-14) |
+| D-12 | Jaafar is mission clock master | No NTP without Internet | Accepted (owner, 2026-12-14) |
+| D-13 | Mosquitto as broker | Small, ARM64-friendly, supports MQTT 5, ACLs and bridging | Accepted (owner, 2026-12-14) |
+| D-14 | Link loss is a flag with per-state behaviour, not a state | Avoids losing the underlying lifecycle state | Accepted (owner, 2026-12-14) |
+| D-15 | Development services in Docker Compose; firmware and hardware-facing ROS 2 native | Reproducible services without fighting device access | Accepted (owner, 2026-12-14) |
 | D-16 | Native Windows and PowerShell by default, WSL2 only when Linux is needed; task branches and owner-approved merges, see [GIT_WORKFLOW.md](GIT_WORKFLOW.md) | Owner policy, 2026-12-14 | Accepted (owner) |
 
 ## Open decisions
