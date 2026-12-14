@@ -1,26 +1,25 @@
 # Project Status
 
-**Updated:** 2026-12-14 · **Phase:** P0 complete, decisions D-05 to D-15 accepted by the owner · **P1 not started**
+**Updated:** 2026-12-14 · **Foundation complete** · **No implementation task assigned**
+Mode of work: software first, task by task, assigned by the owner (D-17 to D-20).
 
 | Area | Status | Evidence |
 |---|---|---|
 | Message contracts v1.0 | Software verified for shape; content Proposed | 36 contract tests passed |
-| Decisions D-05 to D-16 | Accepted (owner) | `docs/DECISIONS.md` |
-| Architecture, requirements, MVP, plan | Proposed | `docs/` |
+| Decisions D-05 to D-20 | Accepted (owner); D-15 partly superseded by D-19 | `docs/DECISIONS.md` |
+| Architecture, requirements, MVP, backlog | Proposed | `docs/` |
 | Git and GitHub workflow | Configured | `docs/GIT_WORKFLOW.md` |
 | SCTNet-S on Colab | Confirmed (reported by the AI team) | Artifacts not in the repository |
 | Simulator, networking, sync, lifecycle, dashboard | Not started | — |
-| Firmware, ROS 2, SLAM, AWS | Not started | — |
-| Hardware | Nothing selected or bought, as far as recorded | `docs/HARDWARE_STATUS.md` |
+| Firmware, ROS 2, SLAM | Not started | — |
+| Docker, AWS, Terraform, monitoring tools | Optional, not planned | D-19 |
+| Hardware | Not ready; availability date unknown | `docs/HARDWARE_STATUS.md` |
 
-## Blocked, waiting for people
-1. Competition name and rulebook (O-06).
-2. Five hardware inputs: budget, mass, obstacle height, passage width, mission time (O-02).
-3. AI-team sample outputs, class map and export format (O-05).
-4. Names of the backend and dashboard owners (O-12).
+## Unresolved
+Mapping architecture and location (O-01), hardware configuration (O-02, O-03, O-04, O-07, O-09),
+AI-team outputs (O-05), competition rules (O-06), subsystem owners (O-12), development broker (O-14).
 
 ## Handoff
-- Start at `TASKS.md`. P1 needs the owner's explicit go-ahead.
-- Docker Desktop is installed but its engine was off, so Docker is untested. P2 needs it.
-- `origin` is https://github.com/YousefMO17/ATHAR. The repository is **public** by owner
-  decision. The foundation is on `main`. Follow `docs/GIT_WORKFLOW.md`.
+- Wait for the owner to assign a task with acceptance criteria. Do not pick one from the backlog.
+- `origin` is https://github.com/YousefMO17/ATHAR, **public** by owner decision. Follow
+  `docs/GIT_WORKFLOW.md`.

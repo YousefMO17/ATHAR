@@ -1,5 +1,7 @@
 <!-- FROZEN SOURCE. Verbatim project brief v3.0 as issued by the project owner on 2026-12-14. Do not edit.
-     Living context: docs/PROJECT_MASTER.md. Changes to the brief: docs/DECISIONS.md. -->
+     Living context: docs/PROJECT_MASTER.md. Changes to the brief: docs/DECISIONS.md.
+     PARTLY SUPERSEDED by D-17 to D-20: the 30-day sprint, day-based deadlines, and default use of
+     Docker, AWS, Terraform and monitoring tools no longer apply. -->
 
 ATHAR — MASTER ENGINEERING & IMPLEMENTATION PROMPT v3.0
 JAAFAR & SFAROOT — Cooperative Disaster Response Robotics System

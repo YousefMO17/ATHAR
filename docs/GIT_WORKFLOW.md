@@ -14,6 +14,8 @@ as ROS 2 or Gazebo, and say so in the task.
 
 ## For every authorised task
 
+A task is authorised only when the owner assigns it explicitly, with acceptance criteria (D-20).
+
 1. **Fetch** before changing anything, and start from an up-to-date `main`.
 2. **Branch:** `<type>/ATH-<id>-<short-name>`, for example `feat/ATH-201-networking`.
 3. **Implement** only the assigned task.
@@ -23,7 +25,8 @@ as ROS 2 or Gazebo, and say so in the task.
 7. **Commit** in meaningful steps.
 8. **Push the task branch** after verification.
 9. **Open a pull request** where appropriate: what changed, test evidence, limitations.
-10. **Stop.** Merging to `main` needs owner review and approval.
+10. **Report verified results and stop.** Merging to `main`, and starting another task, each need
+    owner approval.
 
 ```powershell
 git fetch origin

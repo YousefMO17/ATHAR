@@ -4,7 +4,7 @@
 |---|---|---|---|
 | L1 Contract | Schema against valid and invalid examples | pytest, jsonschema | Software verified |
 | L2 Unit | State machines, command checks, store, encoders | pytest | Software verified |
-| L3 Integration | Real broker and file transfer between processes | pytest, Docker Compose | Software verified |
+| L3 Integration | Real broker and file transfer between processes | pytest, local processes | Software verified |
 | L4 Scenario | MVP-01 to MVP-14, seeded faults | Scenario runner | Simulation verified |
 | L5 Physics | Motion and navigation in Gazebo | ROS 2 | Simulation verified |
 | L6 Bench | One subsystem on real hardware, wheels off the ground | Written procedure | Hardware verified, that subsystem only |

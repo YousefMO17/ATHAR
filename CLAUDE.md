@@ -28,8 +28,17 @@ communication. Graduation project, MTI University, Communications Engineering.
 - No secrets in Git. No paid resources, purchases, device flashing, motor operation or external
   account changes without explicit owner approval.
 
-## Workflow
-- One task ID at a time; stop at each phase gate for owner review.
+## Role and workflow
+- The owner approves and assigns every task. **Never select or start the next task yourself**; a
+  backlog entry is not permission.
+- Your role: implement, debug, test and document approved requirements. If scope or acceptance
+  criteria are missing, ask first. Finish with verified results, then stop.
+- Software first: simulation, robot-to-robot communication, commands, data exchange, offline
+  recovery, synchronisation. Hardware is not ready and has no known date.
+- No sprints or day deadlines. Priorities: `docs/BACKLOG.md`. Competition and graduation are
+  external milestones.
+- Docker, AWS, Terraform, advanced monitoring and any new dependency need an approved requirement.
+- Build on existing work; do not restart or rewrite it.
 - Ask for approval on architecture, hardware, cost and safety decisions; record them in
   `docs/DECISIONS.md`. Choose sensible defaults for minor reversible ones and note them.
 - Contract change = schema + examples + `docs/INTERFACES.md` + tests in the same change.
