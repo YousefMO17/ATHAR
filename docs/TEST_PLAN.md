@@ -23,10 +23,11 @@
 | `tests/test_robot_agent.py` | Kinematics, Go To, leases, command safety, battery, power, sensor faults | 27 passed |
 | `tests/test_core.py` | Two real processes over IPC: independence, determinism, scenarios, crash, recording | 28 passed |
 | `tests/test_api.py` | HTTP, WebSocket, clock, CSV, mode refusal, request origin | 17 passed |
-| `tests/test_e2e.py` | Launcher and dashboard in Chrome, operator session, waypoint missions from the map, shutdown | 9 passed |
+| `tests/test_e2e.py` | Launcher and dashboard in Chrome, operator session, waypoint missions from the map, Communication Lab and broker over real MQTT, shutdown | 10 passed |
+| `tests/test_mqtt.py` | Real Mosquitto: authentication, ACL, no retained commands, offline publish, reconnect, ACK over MQTT, expiry and duplicates, Communication Lab RTT and timeout, Jaafar→Sfaroot assignment and refusal, last will, link loss, broker restart and orphan, fallback | 20 passed |
 | `tests/test_missions.py` | Waypoint order, pause, resume, skip, cancel, edits, override, STOP, two robots, scenario replay | 25 passed |
-| `tests/test_sim_contract.py` | Simulator schema `sim-1.1` against valid and invalid examples | 14 passed |
-| `dashboard/src/dashboard.test.tsx` | Components, command submission, unavailable states, mission planning | 13 passed |
+| `tests/test_sim_contract.py` | Simulator schema `sim-1.2` against valid and invalid examples | 22 passed |
+| `dashboard/src/dashboard.test.tsx` | Components, command submission, unavailable states, mission planning, Communication Lab, broker page | 16 passed |
 
 Local results: 2026-12-15, Windows 11, Python 3.12. CI runs the same tests on Windows and Ubuntu;
 its result is on the pull request.
@@ -34,7 +35,9 @@ its result is on the pull request.
 CI (`.github/workflows/ci.yml`) runs them on every pull request and on pushes to `main`.
 
 The contract tests check message **shape** only. Command safety is tested in `test_robot_agent.py`
-over local IPC; it must be repeated over MQTT.
+over local IPC, and its network-relevant parts (ACK, expiry, duplicates, session, sender rights)
+again over a real broker in `test_mqtt.py`. `tests/conftest.py` keeps the older Core tests on local
+IPC on purpose: they check robot logic and exact replay, which must not depend on a network.
 
 ## Research experiments (designed later, P11–P16)
 Comparisons: one robot or two; mode A or B (then C); fixed or adaptive; local or ground-station

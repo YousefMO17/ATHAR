@@ -28,7 +28,9 @@ class QueueTransport(Transport):
     def stop(self) -> None:
         self._status.connected = False
 
-    def publish(self, topic: str, payload: bytes, *, droppable: bool = False) -> bool:
+    def publish(self, topic: str, payload: bytes, *, droppable: bool = False,
+                expiry_s: float | None = None, retain: bool = False) -> bool:
+        # Queues deliver immediately and keep nothing, so expiry and retain have no meaning here.
         if not self._status.connected:
             return False
         try:

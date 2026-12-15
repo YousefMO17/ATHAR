@@ -15,8 +15,12 @@ export function Diagnostics({ state, connected }: PageProps) {
       `${r.name} process`, r.process.status === "running" ? "good" : "bad", r.process.status,
       r.process.error ?? `PID ${r.process.pid}, robot powered ${r.power}, ${r.process.restarts} restarts`]),
     ...state.robots.map((r): [string, Tone, string, string] => [
-      `${r.name} IPC`, r.transport?.core.connected ? "good" : "bad", r.transport?.core.connected ? "Open" : "Closed",
-      r.transport ? `${d.transport}: ${r.transport.core.received} received, ${r.transport.core.sent} sent, ${r.transport.core.dropped + (r.transport.robot?.dropped ?? 0)} dropped from full queues` : "No queue"]),
+      `${r.name} link (${d.transport === "mqtt" ? "MQTT" : "IPC"})`, r.transport?.robot?.connected ? "good" : "bad",
+      r.transport?.robot?.connected ? "Connected" : "Not connected",
+      r.transport ? `${d.transport}: Core received ${r.transport.core.received}, sent ${r.transport.core.sent}; ${d.transport === "mqtt" ? `robot publishes refused while offline ${r.transport.robot?.dropped ?? 0}, reconnects ${r.transport.robot?.reconnects ?? 0}` : `dropped from full queues ${r.transport.core.dropped + (r.transport.robot?.dropped ?? 0)}`}` : "No link"]),
+    ["MQTT broker", d.transport === "mqtt" ? (state.network.broker?.state === "running" ? "good" : "bad") : state.network.requested === "mqtt" ? "bad" : "idle",
+      d.transport === "mqtt" ? state.network.broker?.state ?? "unknown" : state.network.requested === "mqtt" ? "Unavailable" : "Off",
+      state.network.broker ? `${state.network.broker.host}:${state.network.broker.port}${state.network.broker.detail ? `, ${state.network.broker.detail}` : ""}` : "Local IPC selected in Settings"],
     ["Recording", state.recording ? "info" : "idle", state.recording ? "Active" : "Off", state.recording?.id ?? "Start it from Recordings"],
   ];
 

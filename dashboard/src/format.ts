@@ -48,6 +48,9 @@ export function problems(state: State | null, connected: boolean): string[] {
     if (robot.process.status !== "running") found.push(`${robot.name} process ${robot.process.status}`);
     else if (robot.data === "stale") found.push(`${robot.name} data is stale`);
   }
+  const net = state.network;
+  if (net.requested === "mqtt" && net.active !== "mqtt") found.push("MQTT broker unavailable, local IPC in use");
+  else if (net.active === "mqtt" && net.broker?.state !== "running") found.push("MQTT broker stopped");
   if (!["running", "manual"].includes(state.diagnostics.scheduler)) {
     found.push(`Simulation scheduler ${state.diagnostics.scheduler}`);
   }

@@ -28,9 +28,24 @@ const state = (robots: Robot[], change: Partial<State> = {}): State => ({
   simulation: { state: "running", time_s: 12.5, tick: 250, dt_s: 0.05, speed: 1, duration_s: null, area: { width_m: 20, height_m: 12 } },
   experiment: { id: "EXP-1", title: "Test", scenario_id: "stationary", interventions: 0, mission_id: "M" },
   robots, events: [], commands: [], history: [], recording: null,
-  diagnostics: { scheduler: "running", transport: "local-ipc", validation_failures: 0, errors: [], messages_logged: 0 },
+  diagnostics: { scheduler: "running", transport: "mqtt", validation_failures: 0, errors: [], messages_logged: 0 },
+  network: network(),
   ...change,
 });
+
+function network(change: Partial<State["network"]> = {}): State["network"] {
+  return {
+    requested: "mqtt", active: "mqtt",
+    broker: { state: "running", detail: "", host: "127.0.0.1", port: 1884, pid: 7, owned: true, uptime_s: 5,
+              executable: "mosquitto", config: "c" },
+    gs_client: null, sys: { version: "mosquitto version 2.1.4" },
+    clients: (["GS", "R01", "R02"] as const).map((identity) => ({
+      identity, client_id: `athar-${identity.toLowerCase()}`, username: `athar-${identity.toLowerCase()}`,
+      connected: true, presence: true, presence_reason: "connected", presence_at: null })),
+    lab: [], lab_summary: [], assignment: null, peers: { R01: ["R02"], R02: ["R01"] }, late_commands: { R01: 0, R02: 0 },
+    ...change,
+  };
+}
 
 const sample = (id: RobotId, i: number, t: number, change: Partial<Sample> = {}): Sample => ({
   i, robot_id: id, t, seq: i, x_m: 0, y_m: 0, yaw_rad: 0, linear_mps: 0, angular_radps: 0, soc_pct: 80,
@@ -224,4 +239,36 @@ test("a running mission is shown from the robot's report and edits need an expli
   fireEvent.click(screen.getByRole("button", { name: "Confirm skip" }));
   await waitFor(() => expect(requests[1].body).toEqual({ robot_id: "R01", name: "MISSION_SKIP",
     params: { plan_id: "p-1", waypoint_id: "J2" } }));
+});
+
+test("the Communication Lab sends a real request and shows only measured times", async () => {
+  answer = () => [200, { request_id: "q", outcome: "pending" }];
+  show("comm-lab", undefined, { network: network({
+    lab: [
+      { request_id: "a", from: "R01", to: "R02", kind: "ping", outcome: "answered", rtt_ms: 12.34, detail: "", sent_at: "2026-01-01T00:00:00Z" },
+      { request_id: "b", from: "GS", to: "R02", kind: "ping", outcome: "timeout", rtt_ms: null, detail: "no answer within 3 s", sent_at: "2026-01-01T00:00:01Z" },
+    ],
+    lab_summary: [{ pair: "R01→R02", sent: 1, answered: 1, timeout: 0, last_ms: 12.34, min_ms: 12.34, avg_ms: 12.34, max_ms: 12.34 }],
+  }) });
+  const rows = screen.getAllByTestId("lab-entry");
+  expect(rows.map((r) => r.dataset.outcome)).toEqual(["timeout", "answered"]);
+  expect(within(rows[0]).getByText("—")).toBeTruthy();  // no answer, no invented time
+  expect(within(rows[1]).getByText("12.3 ms")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(requests.at(-1)).toMatchObject({ path: "/api/network/lab", body: { source: "R01", to: "R02", kind: "ping" } }));
+});
+
+test("the Communication Lab is locked and says why when MQTT is not in use", () => {
+  show("comm-lab", undefined, { network: network({ active: "local-ipc", broker: { state: "port_in_use", detail: "port 1884 is used by another program", host: "127.0.0.1", port: 1884, pid: null, owned: false, uptime_s: null, executable: null, config: null } }) });
+  expect(screen.getByRole("alert").textContent).toContain("port 1884 is used by another program");
+  expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(problems({ ...state([robot("R01"), robot("R02")]), network: network({ active: "local-ipc" }) }, true))
+    .toContain("MQTT broker unavailable, local IPC in use");
+});
+
+test("the broker page lists every client and marks missing statistics as unavailable", () => {
+  show("broker");
+  for (const id of ["GS", "R01", "R02"]) expect(within(screen.getByTestId(`client-${id}`)).getByText("Connected")).toBeTruthy();
+  expect(screen.getByText("2.1.4")).toBeTruthy();
+  expect(screen.getAllByText("unavailable").length).toBeGreaterThan(0);
 });

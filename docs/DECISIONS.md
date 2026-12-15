@@ -35,6 +35,10 @@
 | D-26 | Waypoint missions are executed and stored by the robot; the dashboard only plans and shows them | Robot autonomy, no browser loop in the control path, same split as a later Nav2 goal | Owner assignment ATH-105 |
 | D-27 | STOP pauses a mission instead of cancelling it; manual driving and a second controller are refused while it runs; replacing needs an explicit flag | One controller at a time, nothing restarts by itself, nothing is lost by a STOP | Proposed in ATH-105, needs owner review |
 | D-28 | Simulator extension raised to `sim-1.1` (additive) for mission messages; v1.0 untouched | Section 10 of INTERFACES: an addition is a minor version | Implementation choice in ATH-105, reversible |
+| D-29 | Native Mosquitto on Windows (resolves O-14). ATHAR runs its own instance on 127.0.0.1:1884 with a password per client, an ACL per identity, no persistence, and never touches the Windows service on 1883. One MQTT 5 client per identity; clean start, session expiry 0, commands never retained, QoS 1 except latest-only telemetry; no buffering while offline | Owner's choice and authorisation; robots must not depend on Core to talk to each other; nothing old can be replayed | Owner decision (O-14) and assignment ATH-201; details are implementation choices, reversible |
+| D-30 | When a robot loses the broker, manual movement and Go To stop and a running mission is paused; nothing resumes when the link returns | Same rule as D-27: one controller, nothing restarts by itself. A scout that keeps exploring offline is a later per-state choice (D-14) | Proposed in ATH-201, needs owner review |
+| D-31 | Over MQTT, R01 may send R02 only `STOP` and mission commands; manual driving of R02 stays with the ground station | Jaafar is mission authority (D-12) but needs no joystick over a lossy link | Proposed in ATH-201, needs owner review |
+| D-32 | Simulator extension raised to `sim-1.2` (additive): presence and Communication Lab messages | INTERFACES section 10 | Implementation choice in ATH-201, reversible |
 
 D-17 to D-20 supersede the conflicting parts of the brief: the 30-day sprint (§2, §34, §38), and
 the default use of Docker, Terraform, AWS and monitoring tools (§25 to §27).
@@ -114,9 +118,8 @@ also needs a way to cut motor power on site. **Recommendation:** a small physica
 motor rail, plus the ESP32 watchdog. **Needed before:** Sfaroot power design.
 
 ### O-14 Broker for development
-D-13 selects Mosquitto, but Docker is now optional (D-19) and Mosquitto is not installed.
-Options: (a) native Mosquitto on Windows, (b) Mosquitto in WSL2, (c) an approved Docker use.
-**Recommendation:** (a), which fits the Windows-first rule. **Needed before:** ATH-201.
+**Resolved 2026-12-15:** the owner chose (a) native Mosquitto on Windows and authorised its
+installation. Recorded as D-29; see [MQTT.md](MQTT.md).
 
 ### O-15 Motion commands in the cross-device contract
 Contract v1.0 has no manual motion, go-to or `cancelled` status. ATH-101 keeps them in a

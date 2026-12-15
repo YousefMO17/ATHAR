@@ -48,17 +48,22 @@ export function Settings({ state, connected }: PageProps) {
         <table>
           <thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Source now</th></tr></thead>
           <tbody>{state.robots.map((r) => (
-            <tr key={r.id}><td><span className={`tag ${r.id}`}>{r.id}</span></td><td>{r.name}</td><td>{r.role}</td><td>Virtual, local process</td></tr>
+            <tr key={r.id}><td><span className={`tag ${r.id}`}>{r.id}</span></td><td>{r.name}</td><td>{r.role}</td><td>Virtual, local process{state.network.active === "mqtt" ? `, own MQTT client athar-${r.id.toLowerCase()}` : ""}</td></tr>
           ))}</tbody>
         </table>
       </Panel>
 
       {draft && settings && (
-        <Panel title="Preferences" note="Saved on this computer. Area, time step and telemetry rates apply to the next experiment.">
+        <Panel title="Preferences" note="Saved on this computer. Area, time step and telemetry rates apply to the next experiment. Changing the transport or mission ID restarts both robot processes.">
           <form className="preferences" onSubmit={async (e) => {
             e.preventDefault();
             if (await call("PUT", "/settings", draft)) notify("Settings saved.");
           }}>
+            <label className="field"><span>Robot transport</span>
+              <select value={String(draft.transport)} onChange={(e) => set("transport", e.target.value)} aria-label="Robot transport">
+                <option value="mqtt">MQTT through ATHAR's broker</option>
+                <option value="local-ipc">Local IPC (exactly repeatable)</option>
+              </select></label>
             <label className="field"><span>Mission ID</span>
               <input value={String(draft.mission_id)} onChange={(e) => set("mission_id", e.target.value)} /></label>
             {NUMBERS.map(([key, label, unit, step]) => (
@@ -75,11 +80,10 @@ export function Settings({ state, connected }: PageProps) {
       <Panel title="Connection">
         <div className="preferences">
           <label className="field"><span>Dashboard address</span><input readOnly value={settings ? `${settings.deployment.host}:${settings.deployment.port}` : ""} /></label>
-          <label className="field"><span>Robot transport</span><input readOnly value="Local IPC" /></label>
-          <label className="field"><span>MQTT broker host</span><input disabled value="" placeholder="Awaiting MQTT integration" /></label>
-          <label className="field"><span>MQTT broker port</span><input disabled value="" placeholder="Awaiting MQTT integration" /></label>
+          <label className="field"><span>Robot transport in use</span><input readOnly value={state.network.active === "mqtt" ? "MQTT (ATHAR broker)" : "Local IPC"} /></label>
+          <label className="field"><span>MQTT broker</span><input readOnly value={state.network.broker ? `${state.network.broker.host}:${state.network.broker.port}` : "—"} /></label>
         </div>
-        <p className="note">ATHAR listens on this computer only. Broker passwords will never be stored in the dashboard.</p>
+        <p className="note">ATHAR and its broker listen on this computer only. Broker passwords are generated in the data folder and never sent to the dashboard.</p>
       </Panel>
     </div>
   );

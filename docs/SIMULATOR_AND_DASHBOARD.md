@@ -26,8 +26,9 @@ flowchart LR
     Engine --> Rec["recorder.py"]
     Engine --> Sup["supervisor.py"]
   end
-  Engine <-->|"Transport: ATHAR messages<br/>local IPC now, MQTT later"| J
-  Engine <-->|"Transport"| S
+  Engine <-->|"GS client"| B["ATHAR Mosquitto<br/>127.0.0.1:1884<br/>(or local IPC)"]
+  B <-->|"R01 client"| J
+  B <-->|"R02 client"| S
   Sup <-.->|"Control pipe<br/>simulator only"| J
   Sup <-.->|"Control pipe"| S
   subgraph J["Jaafar process, R01"]
@@ -38,13 +39,16 @@ flowchart LR
   end
 ```
 
-Editable version: [diagrams/athar_simulator.drawio](diagrams/athar_simulator.drawio).
+Editable version: [diagrams/athar_simulator.drawio](diagrams/athar_simulator.drawio) (drawn before ATH-201; the MQTT flows are in the `athar_mqtt_*` diagrams).
 
 | File | Responsibility |
 |---|---|
 | `communication/contracts.py` | Build and validate messages, routing keys |
 | `communication/transport.py` | `Transport` interface: start, stop, publish, receive, status |
 | `communication/ipc.py` | Local IPC adapter with bounded queues |
+| `communication/mqtt.py` | MQTT 5 adapter: one client per identity, QoS, expiry, last will, reconnect ([MQTT](MQTT.md)) |
+| `backend/broker.py` | ATHAR's own Mosquitto process: configuration, hashed passwords, ACL, start and stop |
+| `backend/network.py` | Core's GS client and one endpoint per robot, sorted by sender |
 | `robotics/hardware.py` | `RobotHardware` interface |
 | `robotics/motion.py` | Go To controller |
 | `robotics/mission.py` | Waypoint mission queue and states ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)) |

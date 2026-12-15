@@ -1,0 +1,103 @@
+<?xml version="1.0" ?>
+<mxfile host="app.diagrams.net">
+ <diagram name="Link loss and recovery (offline behaviour foundation, ATH-201)">
+  <mxGraphModel grid="1" page="1" pageWidth="710" pageHeight="560">
+   <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="title" value="Link loss and recovery (offline behaviour foundation, ATH-201)" style="text;html=1;fontStyle=1;fontSize=15;align=left;" vertex="1" parent="1">
+     <mxGeometry x="40" y="10" width="900" height="30" as="geometry"/>
+    </mxCell>
+    <mxCell id="p0" value="ATHAR Core (GS)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1">
+     <mxGeometry x="40" y="60" width="170" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="c1" style="endArrow=none;dashed=1;html=1;strokeColor=#8899aa;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="125.0" y="104" as="sourcePoint"/>
+      <mxPoint x="125.0" y="520" as="targetPoint"/>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="p1" value="Mosquitto" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1">
+     <mxGeometry x="250" y="60" width="170" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="c2" style="endArrow=none;dashed=1;html=1;strokeColor=#8899aa;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="335.0" y="104" as="sourcePoint"/>
+      <mxPoint x="335.0" y="520" as="targetPoint"/>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="p2" value="Jaafar R01" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1">
+     <mxGeometry x="460" y="60" width="170" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="c3" style="endArrow=none;dashed=1;html=1;strokeColor=#8899aa;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="545.0" y="104" as="sourcePoint"/>
+      <mxPoint x="545.0" y="520" as="targetPoint"/>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="c4" value="Jaafar is RUNNING a waypoint mission" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+     <mxGeometry x="460" y="118" width="170" height="26" as="geometry"/>
+    </mxCell>
+    <mxCell id="c5" value="connection lost (broker stopped, or keepalive 5 s missed)" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;strokeColor=#b85450;fontColor=#b85450;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="335.0" y="168" as="sourcePoint"/>
+      <mxPoint x="545.0" y="168" as="targetPoint"/>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="c6" value="link_changed(False): stop manual/GoTo, PAUSE mission, motors stop" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=left;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="545.0" y="198" as="sourcePoint"/>
+      <mxPoint x="545.0" y="216" as="targetPoint"/>
+      <Array as="points">
+       <mxPoint x="585.0" y="198"/>
+       <mxPoint x="585.0" y="216"/>
+      </Array>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="c7" value="publishes refused and counted, never buffered" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;align=left;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="545.0" y="236" as="sourcePoint"/>
+      <mxPoint x="545.0" y="254" as="targetPoint"/>
+      <Array as="points">
+       <mxPoint x="585.0" y="236"/>
+       <mxPoint x="585.0" y="254"/>
+      </Array>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="c8" value="last will: R01 presence offline (if the robot vanished)" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;dashed=1;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="335.0" y="282" as="sourcePoint"/>
+      <mxPoint x="125.0" y="282" as="targetPoint"/>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="c9" value="Reconnect attempts every 0.5 s, doubling to 8 s; clean start, so nothing old is replayed" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+     <mxGeometry x="250" y="308" width="380" height="26" as="geometry"/>
+    </mxCell>
+    <mxCell id="c10" value="CONNECT + resubscribe; presence online (retained)" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="545.0" y="358" as="sourcePoint"/>
+      <mxPoint x="335.0" y="358" as="targetPoint"/>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="c11" value="state.robot (reason link restored), sim.mission PAUSED, LINK_RESTORED" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="545.0" y="396" as="sourcePoint"/>
+      <mxPoint x="335.0" y="396" as="targetPoint"/>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="c12" value="operator sees PAUSED, decides" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="335.0" y="434" as="sourcePoint"/>
+      <mxPoint x="125.0" y="434" as="targetPoint"/>
+     </mxGeometry>
+    </mxCell>
+    <mxCell id="c13" value="MISSION_RESUME only if the operator sends it" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1">
+     <mxGeometry relative="1" as="geometry">
+      <mxPoint x="125.0" y="472" as="sourcePoint"/>
+      <mxPoint x="545.0" y="472" as="targetPoint"/>
+     </mxGeometry>
+    </mxCell>
+   </root>
+  </mxGraphModel>
+ </diagram>
+</mxfile>

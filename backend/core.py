@@ -12,6 +12,7 @@ import uuid
 from collections import OrderedDict, deque
 from datetime import datetime, timezone
 
+from backend.network import NetworkLink
 from backend.recorder import Recorder
 from backend.registry import RobotRecord
 from backend.settings import VERSION, Deployment, PreferenceStore, Preferences
@@ -27,6 +28,8 @@ MAX_TICKS_PER_BATCH = 100
 COMMAND_TTL_MS = 2000
 ACK_TIMEOUT_S = 3.0
 TERMINAL = {"rejected", "completed", "cancelled", "failed"}
+LAB_TIMEOUT_S = 3.0
+LAB_KINDS = ("ping", "status", "position", "battery", "notify")
 
 log = logging.getLogger("athar.core")
 
@@ -63,8 +66,14 @@ class Core:
         self._stopping = threading.Event()
         self._engine: threading.Thread | None = None
         self._engine_beat = 0.0
+        self._status_at = 0.0
         self._lock = threading.RLock()
         self._builder = self._new_builder()
+        self.network: NetworkLink | None = None
+        self.transport_name = IPC_NAME
+        self.broker_failure: dict | None = None
+        self.presence: dict[str, dict] = {}
+        self.lab: OrderedDict[str, dict] = OrderedDict()
         self.started_at = time.monotonic()
         if warning:
             self._event("SETTINGS_INVALID", "warning", warning)
@@ -72,9 +81,11 @@ class Core:
     # ======================== process lifetime ==============================
     def start(self) -> None:
         with self._lock:
+            self._open_network()
             for runtime in self.supervisor.runtimes.values():
-                runtime.start(self.preferences.mission_id)
-            self._event("CORE_STARTED", "info", f"ATHAR Core {VERSION}, two virtual runtimes")
+                self._start_runtime(runtime)
+            self._event("CORE_STARTED", "info", f"ATHAR Core {VERSION}, two virtual runtimes, "
+                                                f"transport {self.transport_name}")
             self.new_experiment(self.scenario.id)
         if self._realtime:
             self._engine_beat = time.monotonic()
@@ -88,6 +99,195 @@ class Core:
         with self._lock:
             self.recorder.stop("application stopped")
             self.supervisor.stop_all()
+            self._close_network()
+
+    # ======================== network (ATH-201) =============================
+    def _open_network(self) -> None:
+        """Start ATHAR's own broker and the GS client, or fall back to local IPC, visibly."""
+        self.network, self.transport_name, self.broker_failure = None, IPC_NAME, None
+        self.presence.clear()
+        if self.preferences.transport != "mqtt":
+            return
+        link = NetworkLink(self.deployment.data_dir, self.deployment.broker_port,
+                           self.preferences.mission_id)
+        if link.start(self._presence(True), self._presence(False)):
+            self.network, self.transport_name = link, "mqtt"
+            self._event("BROKER_STARTED", "info",
+                        f"ATHAR Mosquitto on 127.0.0.1:{link.broker.port}, pid {link.broker.pid}")
+        else:
+            self.broker_failure = link.broker.info()
+            self._error("BROKER_UNAVAILABLE", f"{link.broker.detail}; local IPC is used instead")
+
+    def _close_network(self) -> None:
+        if self.network:
+            self.network.stop()
+            self._event("BROKER_STOPPED", "info", "ATHAR broker stopped")
+        self.network = None
+
+    def _presence(self, online: bool) -> bytes:
+        return json.dumps(self._builder.build("sim.presence", {
+            "online": online, "client_id": "athar-gs",
+            "reason": "connected" if online else "offline (clean stop or broker last will)"})).encode()
+
+    def _start_runtime(self, runtime: RobotRuntime) -> None:
+        link = self.network
+        runtime.start(self.preferences.mission_id,
+                      (link.endpoints[runtime.robot_id], link.robot_settings(runtime.robot_id)) if link else None)
+
+    def _need_network(self) -> NetworkLink:
+        if not self.network:
+            raise Refused("this needs the MQTT transport; switch it on in Settings")
+        return self.network
+
+    def lab_request(self, source: str, to: str, kind: str, text: str = "") -> dict:
+        """Communication Lab: one real request over the broker, answered by the other side."""
+        with self._lock:
+            self._need_network()
+            if source == to:
+                raise Refused("choose two different identities")
+            if kind not in LAB_KINDS:
+                raise Refused(f"unknown request {kind}")
+            if to == "GS" and kind in ("position", "battery"):
+                raise Refused("the ground station has no position or battery")
+            entry = {"request_id": str(uuid.uuid4()), "from": source, "to": to, "kind": kind,
+                     "outcome": "pending", "rtt_ms": None, "detail": "", "sent_at": utc_now(),
+                     "_since": time.perf_counter()}
+            payload = {"request_id": entry["request_id"], "to": to, "kind": kind}
+            if text:
+                payload["text"] = text[:200]
+            if source == "GS":
+                runtime = self.supervisor[to]
+                message = self._builder.build("sim.lab.request", payload)
+                route = topic(self._builder.mission_id, to, "sim.lab.request")
+                raw = json.dumps(message).encode()
+                if not runtime.transport.publish(route, raw):
+                    entry.update(outcome="not_sent", detail="the GS client is not connected")
+                self._log_message("out", "GS", to, route, message, [], len(raw))
+            else:
+                runtime = self.supervisor[source]
+                if not runtime.running:
+                    raise Refused(f"{source} process is not running")
+                try:
+                    answer = self._guard(runtime, lambda: runtime.request(
+                        "lab", request_id=entry["request_id"], to=to, kind=kind, text=text))
+                except ValueError as error:
+                    raise Refused(str(error)) from error
+                if not answer:
+                    raise Refused(runtime.error or f"{source} process failed")
+                self._receive_from(runtime, answer["transport"]["sent"])
+            self.lab[entry["request_id"]] = entry
+            while len(self.lab) > 100:
+                self.lab.popitem(last=False)
+            return self._lab_view(entry)
+
+    def _lab_view(self, entry: dict) -> dict:
+        return {k: v for k, v in entry.items() if not k.startswith("_")}
+
+    def _lab_finished(self, request_id: str, outcome: str, rtt_ms: float | None, detail: str) -> None:
+        entry = self.lab.get(request_id)
+        if entry and entry["outcome"] == "pending":
+            entry.update(outcome=outcome, rtt_ms=rtt_ms, detail=detail)
+
+    def _expire_lab(self) -> None:
+        now = time.perf_counter()
+        for entry in self.lab.values():
+            # Robots time out their own requests and report it; this is the backstop.
+            limit = LAB_TIMEOUT_S if entry["from"] == "GS" else LAB_TIMEOUT_S * 2
+            if entry["outcome"] == "pending" and now - entry["_since"] > limit:
+                entry.update(outcome="timeout", detail=f"no answer within {limit:.0f} s")
+
+    def _answer_lab(self, runtime: RobotRuntime, request: dict) -> None:
+        """A robot asked the ground station something."""
+        payload = request["payload"]
+        data, ok, reason = {}, True, None
+        if payload["kind"] == "status":
+            data = {"run_state": self.run_state, "sim_time_s": self.sim_time}
+        elif payload["kind"] == "notify":
+            data = {"received": payload.get("text", "")}
+            self._event("ROBOT_NOTIFICATION", "info", f"from {request['sender_id']}: {payload.get('text', '')[:160]}",
+                        origin=request["sender_id"])
+        elif payload["kind"] != "ping":
+            ok, reason = False, "the ground station has no position or battery"
+        message = self._builder.build("sim.lab.response", {
+            "request_id": payload["request_id"], "to": request["sender_id"], "kind": payload["kind"],
+            "ok": ok, "reason": reason, "data": data})
+        route = topic(self._builder.mission_id, "GS", "sim.lab.response")
+        raw = json.dumps(message).encode()
+        runtime.transport.publish(route, raw)
+        self._log_message("out", "GS", request["sender_id"], route, message, [], len(raw))
+
+    def assign_scout(self, waypoints: list[dict], plan_id: str | None = None) -> dict:
+        """Ask Jaafar to give Sfaroot a waypoint mission. The order travels R01 → broker → R02."""
+        with self._lock:
+            self._need_network()
+            runtime = self.supervisor["R01"]
+            if not runtime.running:
+                raise Refused("R01 process is not running")
+            plan_id = plan_id or str(uuid.uuid4())
+            try:
+                answer = self._guard(runtime, lambda: runtime.request(
+                    "assign", robot="R02", plan_id=plan_id, waypoints=waypoints))
+            except ValueError as error:
+                raise Refused(str(error)) from error
+            if not answer:
+                raise Refused(runtime.error or "R01 process failed")
+            self._receive_from(runtime, answer["transport"]["sent"])
+            if not answer["sent"]:
+                raise Refused(answer["detail"])
+            self.experiment["interventions"] += 1
+            return {"plan_id": plan_id, "command_id": answer["command_id"]}
+
+    def broker_control(self, action: str) -> dict:
+        """Start or stop ATHAR's own broker process. Never touches any other broker or service."""
+        with self._lock:
+            link = self._need_network()
+            if action in ("stop", "restart"):
+                link.broker.stop()
+                self._event("BROKER_STOPPED", "warning", "ATHAR broker stopped by the operator")
+            if action in ("start", "restart"):
+                if not link.broker.start():
+                    raise Refused(link.broker.detail)
+                self._event("BROKER_STARTED", "info", f"ATHAR broker started, pid {link.broker.pid}")
+            return link.broker.info()
+
+    def network_view(self) -> dict:
+        link = self.network
+        clients = []
+        for identity in ("GS", *ROBOTS):
+            presence = self.presence.get(identity, {})
+            if identity == "GS":
+                connected = link.client.status().connected if link else None
+            else:
+                runtime = self.supervisor[identity]
+                connected = runtime.info.get("transport", {}).get("connected") if link and runtime.running else None
+            clients.append({"identity": identity, "client_id": f"athar-{identity.lower()}",
+                            "username": f"athar-{identity.lower()}", "connected": connected,
+                            "presence": presence.get("online"), "presence_reason": presence.get("reason"),
+                            "presence_at": presence.get("at")})
+        lab = [self._lab_view(e) for e in self.lab.values()]
+        summary = {}
+        for entry in lab:
+            key = f"{entry['from']}→{entry['to']}"
+            row = summary.setdefault(key, {"pair": key, "sent": 0, "answered": 0, "timeout": 0, "rtts": []})
+            row["sent"] += 1
+            row["answered"] += entry["outcome"] == "answered"
+            row["timeout"] += entry["outcome"] == "timeout"
+            if entry["rtt_ms"] is not None:
+                row["rtts"].append(entry["rtt_ms"])
+        for row in summary.values():
+            rtts = row.pop("rtts")
+            row.update(last_ms=rtts[-1] if rtts else None, min_ms=min(rtts) if rtts else None,
+                       avg_ms=round(sum(rtts) / len(rtts), 3) if rtts else None,
+                       max_ms=max(rtts) if rtts else None)
+        r01 = self.supervisor["R01"].info
+        return {
+            "requested": self.preferences.transport, "active": self.transport_name,
+            **(link.info() if link else {"broker": self.broker_failure, "gs_client": None, "sys": {}}),
+            "clients": clients, "lab": lab[-40:], "lab_summary": list(summary.values()),
+            "assignment": r01.get("assignment"),
+            "peers": {r: self.supervisor[r].info.get("peers", []) for r in ROBOTS},
+            "late_commands": {r: self.supervisor[r].info.get("late_commands", 0) for r in ROBOTS},
+        }
 
     def _run_engine(self) -> None:
         last = time.monotonic()
@@ -100,12 +300,18 @@ class Core:
                     self._check_processes()
                     self._receive()
                     self._expire_commands()
+                    self._expire_lab()
                     if self.run_state == "running":
                         self._budget += elapsed * self.speed / self.config.dt_s
                         ticks = min(int(self._budget), MAX_TICKS_PER_BATCH)
                         # Time that could not be simulated is dropped, not caught up in a burst.
                         self._budget = min(self._budget - ticks, 1.0)
                         self._advance(ticks)
+                    elif now - self._status_at > 1.0:
+                        # Paused: no steps, so ask for the robots' own status to keep it current.
+                        self._status_at = now
+                        for runtime in self.supervisor.running():
+                            self._guard(runtime, lambda: runtime.request("status"))
             except Exception as error:
                 log.exception("engine error")
                 with self._lock:
@@ -308,10 +514,12 @@ class Core:
             if errors := validate(message):
                 return self._set_status(command, "rejected", "invalid", errors[0])
             route = topic(self._builder.mission_id, robot_id, "command")
-            sent = runtime.transport.publish(route, json.dumps(message).encode())
+            sent = runtime.transport.publish(route, json.dumps(message).encode(),
+                                             expiry_s=COMMAND_TTL_MS / 1000)
             self._log_message("out", "GS", robot_id, route, message, [], len(json.dumps(message)))
             if not sent:
-                return self._set_status(command, "failed", "execution_error", "command queue is full")
+                why = "not connected to the broker" if self.network else "command queue is full"
+                return self._set_status(command, "failed", "execution_error", why)
             return dict(command)
 
     def stop_all(self) -> list[dict]:
@@ -386,6 +594,9 @@ class Core:
 
     # ======================== messages ======================================
     def _receive(self) -> None:
+        if self.network:
+            self.network.broker.check()
+            self.network.pump()
         for runtime in self.supervisor.running():
             self._receive_from(runtime)
 
@@ -412,18 +623,38 @@ class Core:
             errors = validate(message)
         except ValueError:
             message, errors = raw[:2000].decode(errors="replace"), ["not valid JSON"]
+        peer_to = None
         if not errors:
-            expected_route = topic(self._builder.mission_id, robot_id, message["type"])
+            kind, payload = message["type"], message["payload"]
+            mission = self._builder.mission_id
+            expected_route = topic(mission, robot_id, kind)
             if message["sender_id"] != robot_id:
                 errors = [f"sender_id {message['sender_id']} arrived on the {robot_id} endpoint"]
+            elif (self.network and robot_id == "R01" and kind in ("command", "sim.command")
+                  and payload["target"] == "R02" and route == topic(mission, "R02", "command")):
+                peer_to = "R02"  # Jaafar assigning work to Sfaroot through the broker
+            elif self.network and kind == "sim.lab.request" and route == topic(mission, payload["to"], kind):
+                peer_to = payload["to"]
             elif route != expected_route:
                 errors = [f"routing key {route} does not match the message"]
-            elif message["type"] in ("command", "sim.command"):
-                errors = ["robot-to-robot commands are not enabled"]
+            elif kind in ("command", "sim.command"):
+                errors = ["robot-to-robot commands are only allowed from R01 to R02 over MQTT"]
         if errors:
             self.validation_failures += 1
             self._log_message("in", robot_id, "GS", route, message, errors, len(raw))
             self._event("MESSAGE_REJECTED", "warning", f"{robot_id}: {errors[0][:160]}")
+            return
+        if peer_to:
+            self._log_message("peer", robot_id, peer_to, route, message, [], len(raw))
+            self._record("messages", message)
+            if peer_to == "GS":
+                self._answer_lab(runtime, message)
+            return
+        if message["type"] == "sim.presence":  # its own session; may be an old retained will
+            payload = message["payload"]
+            self.presence[robot_id] = {"online": payload["online"], "reason": payload["reason"],
+                                       "at": utc_now()}
+            self._log_message("in", robot_id, "GS", route, message, [], len(raw))
             return
         record = self.records[robot_id]
         if not record.ingest(message):
@@ -440,6 +671,15 @@ class Core:
             if command := self.commands.get(payload["command_id"]):
                 self._set_status(command, payload["status"], payload["reason"], payload.get("detail", ""),
                             by=robot_id)
+        elif message["type"] == "sim.lab.response" and payload["to"] == "GS":
+            if (entry := self.lab.get(payload["request_id"])) and entry["outcome"] == "pending":
+                rtt = round((time.perf_counter() - entry["_since"]) * 1000, 3)
+                self._lab_finished(payload["request_id"], "answered" if payload["ok"] else "refused",
+                                   rtt, payload["reason"] or "")
+                entry["data"] = payload["data"]
+        elif message["type"] == "sim.lab.result":
+            self._lab_finished(payload["request_id"], payload["outcome"], payload["rtt_ms"],
+                               payload.get("detail", ""))
 
     def _log_message(self, direction: str, source: str, destination: str, route: str,
                      message: object, errors: list[str], size: int) -> None:
@@ -450,7 +690,7 @@ class Core:
             "id": self._counter, "direction": direction, "source": source,
             "destination": destination, "type": fields.get("type"), "session_id": fields.get("session_id"),
             "seq": fields.get("seq"), "ts": fields.get("ts") or utc_now(), "valid": not errors,
-            "errors": errors, "transport": IPC_NAME, "routing_key": route, "size_bytes": size,
+            "errors": errors, "transport": self.transport_name, "routing_key": route, "size_bytes": size,
             "command_id": payload.get("command_id"), "message": message,
         })
 
@@ -478,7 +718,7 @@ class Core:
             runtime.stop()
             self._close_commands("failed", "execution_error", "robot process restarted", robot_id)
             self.records[robot_id].clear()
-            runtime.start(self._builder.mission_id)
+            self._start_runtime(runtime)
             runtime.restarts += 1
             self.experiment["interventions"] += 1
             self._reset_robot(runtime)
@@ -523,17 +763,20 @@ class Core:
 
     def save_preferences(self, preferences: Preferences) -> None:
         with self._lock:
-            mission_changed = preferences.mission_id != self.preferences.mission_id
+            mission_changed = (preferences.mission_id != self.preferences.mission_id
+                               or preferences.transport != self.preferences.transport)
             if mission_changed and self.run_state == "running":
-                raise Refused("pause the simulation before changing the mission ID")
+                raise Refused("pause the simulation before changing the mission ID or transport")
             self.store.save(preferences)
             self.preferences = preferences
             self._event("SETTINGS_SAVED", "info", "area and timing apply to the next experiment")
             if mission_changed:
                 self.supervisor.stop_all()
+                self._close_network()
                 self._builder = self._new_builder()
+                self._open_network()
                 for runtime in self.supervisor.runtimes.values():
-                    runtime.start(preferences.mission_id)
+                    self._start_runtime(runtime)
                 self._begin(self.experiment["title"])
 
     # ======================== views =========================================
@@ -558,11 +801,12 @@ class Core:
                 "commands": [{k: v for k, v in c.items() if k != "_sent_at"}
                              for c in self.commands.values() if c["name"] != "RENEW_LEASE"][-40:],
                 "history": list(self.history),
+                "network": self.network_view(),
                 "recording": {k: recording[k] for k in ("id", "started_at", "size_bytes", "counts")}
                              if recording else None,
                 "diagnostics": {
                     "scheduler": self._scheduler_status(),
-                    "transport": IPC_NAME,
+                    "transport": self.transport_name,
                     "validation_failures": self.validation_failures,
                     "errors": list(self.errors),
                     "messages_logged": self._counter,

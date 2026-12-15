@@ -5,7 +5,10 @@ export const ROBOT_IDS: RobotId[] = ["R01", "R02"];
 
 export interface Point { x_m: number; y_m: number }
 
-export interface TransportStatus { name: string; connected: boolean; sent: number; received: number; dropped: number }
+export interface TransportStatus {
+  name: string; connected: boolean; sent: number; received: number; dropped: number;
+  reconnects?: number; received_by_sender?: Record<string, number>; detail?: string;
+}
 
 export interface Robot {
   id: RobotId;
@@ -107,6 +110,43 @@ export interface State {
   diagnostics: {
     scheduler: string; transport: string; validation_failures: number; errors: SimEvent[]; messages_logged: number;
   };
+  network: Network;
+}
+
+export type Identity = "GS" | RobotId;
+export type LabKind = "ping" | "status" | "position" | "battery" | "notify";
+
+export interface LabEntry {
+  request_id: string; from: Identity; to: Identity; kind: LabKind;
+  outcome: "pending" | "answered" | "refused" | "timeout" | "not_sent";
+  rtt_ms: number | null; detail: string; sent_at: string; data?: Record<string, unknown>;
+}
+
+export interface BrokerInfo {
+  state: "stopped" | "running" | "not_installed" | "port_in_use" | "failed"; detail: string;
+  host: string; port: number; pid: number | null; owned: boolean; uptime_s: number | null;
+  executable: string | null; config: string | null;
+}
+
+export interface TransportCounters {
+  name: string; connected: boolean; sent: number; received: number; dropped: number;
+  reconnects: number; received_by_sender: Record<string, number>; detail: string;
+}
+
+export interface Network {
+  requested: "mqtt" | "local-ipc"; active: "mqtt" | "local-ipc";
+  broker: BrokerInfo | null; gs_client: TransportCounters | null; gs_client_id?: string | null;
+  keepalive_s?: number | null; broker_acks?: number; sys: Record<string, string>;
+  foreign_messages?: number; retained_skipped?: number;
+  clients: { identity: Identity; client_id: string; username: string; connected: boolean | null;
+             presence: boolean | null | undefined; presence_reason: string | null | undefined;
+             presence_at: string | null | undefined }[];
+  lab: LabEntry[];
+  lab_summary: { pair: string; sent: number; answered: number; timeout: number;
+                 last_ms: number | null; min_ms: number | null; avg_ms: number | null; max_ms: number | null }[];
+  assignment: { robot: RobotId; plan_id: string; command_id: string; state: string } | null;
+  peers: Record<RobotId, string[]>;
+  late_commands: Record<RobotId, number>;
 }
 
 export interface RobotSetup {
@@ -125,7 +165,7 @@ export interface SimConfig {
 export interface Scenario { id: string; title: string; description: string; config: SimConfig; builtin: boolean }
 
 export interface LoggedMessage {
-  id: number; direction: "in" | "out"; source: string; destination: string; type: string | null;
+  id: number; direction: "in" | "out" | "peer"; source: string; destination: string; type: string | null;
   session_id: string | null; seq: number | null; ts: string; valid: boolean; errors: string[];
   transport: string; routing_key: string; size_bytes: number; command_id: string | null; message: unknown;
 }

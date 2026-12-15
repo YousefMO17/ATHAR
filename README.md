@@ -27,6 +27,7 @@ Details: [SIMULATOR_AND_DASHBOARD](docs/SIMULATOR_AND_DASHBOARD.md). Planned ful
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | Layers, links, lifecycle, constraints |
 | [SIMULATOR_AND_DASHBOARD](docs/SIMULATOR_AND_DASHBOARD.md) | How the running application works |
 | [WAYPOINT_MISSIONS](docs/WAYPOINT_MISSIONS.md) | Ordered multi-waypoint missions |
+| [MQTT](docs/MQTT.md) | ATHAR's own Mosquitto broker, one client per identity, Communication Lab, robot coordination |
 | [INTERFACES](docs/INTERFACES.md) | Contracts between robots, AI, mapping and server |
 | [DECISIONS](docs/DECISIONS.md) | What is decided and what is open |
 | [REQUIREMENTS](docs/REQUIREMENTS.md), [TEST_PLAN](docs/TEST_PLAN.md) | What must be true and how it is checked |

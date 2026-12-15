@@ -18,7 +18,7 @@ Order below is a recommendation, never permission to start. The owner may reorde
 | ATH-105 | Multi-waypoint missions, ordered, robot-side | ATH-101 | In review |
 | ATH-103 | Network monitoring and network fault lab (assigned 2026-12-15) | ATH-201 | Seeded faults, measured effects, safe recovery |
 | ATH-104 | Unattended scenario report with pass or fail | ATH-101 | Runs unattended, returns pass or fail |
-| ATH-201 | Robot-to-robot networking: broker, credentials, access rules; Communication Lab (assigned 2026-12-15) | ATH-101, O-14 | MVP-10 |
+| ATH-201 | Robot-to-robot networking: broker, credentials, access rules; Communication Lab (assigned 2026-12-15; in review) | ATH-101, O-14 (resolved) | MVP-10 |
 | ATH-202 | Command handling and safety checks | ATH-201 | MVP-03, MVP-04 |
 | ATH-301 | Durable store and offline queue | ATH-201 | MVP-07 |
 | ATH-302 | Resumable file transfer with integrity checks | ATH-301 | MVP-05 |
@@ -54,7 +54,7 @@ O-15 (motion commands in the contract) blocks driving a physical Sfaroot, not MQ
 
 | Input | Blocks |
 |---|---|
-| O-14 development broker | ATH-201 |
+| O-14 development broker | Resolved (D-29) |
 | O-12 backend and dashboard maintainers | Sharing the work |
 | O-05 AI-team samples | Real-data part of MVP-12 |
 | O-06 competition rulebook | Hardware choice, demo design |

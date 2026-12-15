@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from simulation.config import SimConfig
@@ -16,6 +18,7 @@ class Deployment(BaseModel):
 
     host: str = "127.0.0.1"  # loopback only, deliberately not configurable
     port: int = Field(8765, ge=1024, le=65535)
+    broker_port: int = Field(1884, ge=1024, le=65535)  # ATHAR's own Mosquitto, never 1883
     data_dir: Path = ROOT / "data"
     dashboard_dir: Path = ROOT / "dashboard" / "dist"
 
@@ -24,6 +27,8 @@ class Deployment(BaseModel):
         values = {}
         if port := os.environ.get("ATHAR_PORT"):
             values["port"] = port
+        if broker_port := os.environ.get("ATHAR_BROKER_PORT"):
+            values["broker_port"] = broker_port
         if data_dir := os.environ.get("ATHAR_DATA_DIR"):
             values["data_dir"] = Path(data_dir).resolve()
         return cls(**values)
@@ -35,6 +40,9 @@ class Preferences(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     mission_id: str = Field("M-DEV", pattern=r"^[A-Za-z0-9_-]{1,32}$")
+    # mqtt: every client goes through ATHAR's own Mosquitto (ATH-201); falls back to local IPC,
+    # visibly, if the broker cannot start. local-ipc: queues, for exactly repeatable experiments.
+    transport: Literal["local-ipc", "mqtt"] = "mqtt"
     default_speed: float = Field(1.0, ge=0.1, le=10)
     stale_after_s: float = Field(3.0, ge=1.5, le=60)
     auto_record: bool = False

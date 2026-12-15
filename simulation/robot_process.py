@@ -1,13 +1,15 @@
 """Entry point of one virtual robot process.
 
 Two separate channels reach this process:
-- the robot transport (`QueueTransport`): ordinary ATHAR messages, replaced by MQTT later;
+- the robot transport: ordinary ATHAR messages, either local queues or this robot's own MQTT client
+  (`MqttTransport`, opened here in the robot process with the robot's own credentials);
 - the control pipe: simulator-only requests (reset, step, power, overrides). A physical robot will
   never have this channel.
 
 Time only advances on a `step` request, which is what keeps both robots deterministic.
 """
 import hashlib
+import json
 import logging
 import multiprocessing as mp
 import os
@@ -16,7 +18,8 @@ import time
 import traceback
 
 from communication.contracts import MessageBuilder
-from communication.ipc import QueueTransport
+from communication.mqtt import MqttSettings, MqttTransport
+from communication.transport import Transport
 from robotics.agent import AgentConfig, RobotAgent
 from simulation.config import Overrides, SimConfig
 from simulation.hardware import SimulatedHardware
@@ -28,7 +31,7 @@ log = logging.getLogger("athar.robot")
 
 
 class RobotWorker:
-    def __init__(self, robot_id: str, mission_id: str, transport: QueueTransport):
+    def __init__(self, robot_id: str, mission_id: str, transport: Transport):
         self.robot_id = robot_id
         self.transport = transport
         self.builder = MessageBuilder(robot_id, mission_id, source="simulated")
@@ -40,6 +43,7 @@ class RobotWorker:
         self._digest = hashlib.sha256()
         self._powered_since = 0.0
         self._next_heartbeat = 0.0
+        self.late_commands = 0
 
     # ---- control requests --------------------------------------------------
     def handle(self, request: dict) -> dict:
@@ -57,15 +61,32 @@ class RobotWorker:
             if self.powered:
                 self.agent.publish_battery()
                 self.agent.publish_motion()
+        elif op == "lab":
+            self._require_network()
+            result = self.agent.send_lab(request["request_id"], request["to"], request["kind"],
+                                         request.get("text", ""))
+            return {**self.snapshot(), **result}
+        elif op == "assign":
+            self._require_network()
+            result = self.agent.assign_scout(request["robot"], request["plan_id"], request["waypoints"])
+            return {**self.snapshot(), **result}
         elif op != "status":
             raise ValueError(f"unknown control request {op!r}")
         return self.snapshot()
+
+    def _require_network(self) -> None:
+        if self.transport.name != "mqtt":
+            raise ValueError("robot-to-robot messages need the MQTT transport")
+        if not self.powered:
+            raise ValueError(f"{self.robot_id} is powered off")
 
     def snapshot(self) -> dict:
         return {
             "pid": os.getpid(), "tick": self.tick, "powered": self.powered,
             "session_id": self.builder.session_id, "fingerprint": self._digest.hexdigest()[:16],
-            "transport": self.transport.status().as_dict(),
+            "transport": self.transport.status().as_dict(), "late_commands": self.late_commands,
+            "peers": sorted(self.agent.peers) if self.agent else [],
+            "assignment": self.agent.assignment if self.agent else None,
             "overrides": self.hw.overrides.model_dump(exclude_none=True) if self.hw else {},
         }
 
@@ -118,12 +139,21 @@ class RobotWorker:
     def _wait_for_commands(self, commands_sent: int) -> None:
         """Process every command Core sent before this step, so step order is reproducible."""
         deadline = time.monotonic() + COMMAND_WAIT_S
-        while self.transport.status().received < commands_sent:
+        while self._from_core() < commands_sent:
             item = self.transport.receive(0.05)
             if item and self.powered:
                 self.agent.handle(item[1])
             if time.monotonic() > deadline:
+                if self.transport.name == "mqtt":
+                    # A network may lose a message; the robot carries on and the step stays honest.
+                    self.late_commands += 1
+                    return
                 raise TimeoutError("commands sent before this step never arrived")
+
+    def _from_core(self) -> int:
+        """Messages received from Core. Over MQTT the robot also hears its peer, so count by sender."""
+        status = self.transport.status()
+        return status.received_by_sender.get("GS", 0) if self.transport.name == "mqtt" else status.received
 
     def _step(self) -> None:
         if self.powered:
@@ -146,6 +176,9 @@ class RobotWorker:
             while self.transport.receive() is not None:
                 pass  # a robot that is off hears nothing
             return
+        if self.transport.name == "mqtt":
+            self.agent.link_changed(self.transport.status().connected)
+            self.agent.check_lab_timeouts()
         self.agent.process_commands()
         now = time.monotonic()
         if now >= self._next_heartbeat:
@@ -153,11 +186,24 @@ class RobotWorker:
             self.agent.publish_heartbeat(now - self._powered_since)
 
 
-def run(robot_id: str, mission_id: str, transport: QueueTransport, control) -> None:
+def presence(builder: MessageBuilder, settings: MqttSettings, online: bool) -> bytes:
+    return json.dumps(builder.build("sim.presence", {
+        "online": online, "client_id": settings.client_id,
+        "reason": "connected" if online else "offline (clean stop or broker last will)"}),
+        separators=(",", ":")).encode()
+
+
+def run(robot_id: str, mission_id: str, transport: Transport | MqttSettings, control) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Core decides when this process ends
     logging.basicConfig(level=logging.INFO, format=f"%(asctime)s {robot_id} %(levelname)s %(message)s")
     parent = mp.parent_process()
+    if isinstance(transport, MqttSettings):  # this robot's own MQTT client, opened in its process
+        builder = MessageBuilder(robot_id, mission_id, source="simulated")
+        transport.online, transport.offline = presence(builder, transport, True), presence(builder, transport, False)
+        transport = MqttTransport(transport)
     transport.start()
+    if transport.name == "mqtt" and not transport.wait_connected(5):
+        log.warning("not connected to the broker yet: %s", transport.status().detail)
     worker = RobotWorker(robot_id, mission_id, transport)
     log.info("runtime started, pid %d", os.getpid())
     while parent is None or parent.is_alive():

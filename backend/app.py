@@ -29,7 +29,7 @@ MODES = [
     {"id": "hybrid", "title": "Hybrid", "available": False,
      "configurations": ["Virtual Jaafar + Physical Sfaroot (planned first)",
                         "Physical Jaafar + Virtual Sfaroot"],
-     "requires": ["MQTT transport between the robots", "Authenticated physical robot client",
+     "requires": ["Authenticated physical robot client on the MQTT network",
                   "ESP32 firmware for Sfaroot", "Connection validation and safety review"]},
     {"id": "hardware", "title": "Hardware", "available": False,
      "configurations": ["Physical Jaafar + Physical Sfaroot"],
@@ -52,6 +52,23 @@ class CommandBody(Strict):
         if not finite(params):
             raise ValueError("numbers must be finite")
         return params
+
+
+class LabBody(Strict):
+    source: Literal["GS", "R01", "R02"]
+    to: Literal["GS", "R01", "R02"]
+    kind: Literal["ping", "status", "position", "battery", "notify"]
+    text: str = Field("", max_length=200)
+
+
+class Waypoint(Strict):
+    waypoint_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,24}$")
+    x_m: float = Field(allow_inf_nan=False)
+    y_m: float = Field(allow_inf_nan=False)
+
+
+class AssignBody(Strict):
+    waypoints: list[Waypoint] = Field(min_length=1, max_length=50)
 
 
 class PowerBody(Strict):
@@ -141,7 +158,9 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
     def health():
         return {"app": "athar", "instance_id": core.instance_id, "pid": os.getpid(),
                 "version": VERSION, "ready": core.ready,
-                "runtimes": {r.robot_id: r.status for r in core.supervisor.runtimes.values()}}
+                "runtimes": {r.robot_id: r.status for r in core.supervisor.runtimes.values()},
+                "transport": core.transport_name,
+                "broker": (core.network.broker.info() if core.network else core.broker_failure)}
 
     @app.get("/api/state")
     def state():
@@ -175,6 +194,24 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
     @app.post("/api/commands")
     def command(body: CommandBody):
         return _public(core.send_command(body.robot_id, body.name, body.params))
+
+    # ---- network (ATH-201) -----------------------------------------------------
+    @app.get("/api/network")
+    def network():
+        with core._lock:
+            return core.network_view()
+
+    @app.post("/api/network/lab")
+    def lab(body: LabBody):
+        return core.lab_request(body.source, body.to, body.kind, body.text)
+
+    @app.post("/api/network/broker/{action}")
+    def broker(action: Literal["start", "stop", "restart"]):
+        return core.broker_control(action)
+
+    @app.post("/api/network/assign")
+    def assign(body: AssignBody):
+        return core.assign_scout([w.model_dump() for w in body.waypoints])
 
     @app.post("/api/stop-all")
     def stop_all():
