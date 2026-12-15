@@ -49,6 +49,7 @@ Editable version: [diagrams/athar_simulator.drawio](diagrams/athar_simulator.dra
 | `communication/mqtt.py` | MQTT 5 adapter: one client per identity, QoS, expiry, last will, reconnect ([MQTT](MQTT.md)) |
 | `backend/broker.py` | ATHAR's own Mosquitto process: configuration, hashed passwords, ACL, start and stop |
 | `backend/network.py` | Core's GS client and one endpoint per robot, sorted by sender |
+| `communication/faults.py` | Application-level fault injection inside one MQTT client ([NETWORK_MONITORING](NETWORK_MONITORING.md)) |
 | `robotics/hardware.py` | `RobotHardware` interface |
 | `robotics/motion.py` | Go To controller |
 | `robotics/mission.py` | Waypoint mission queue and states ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)) |

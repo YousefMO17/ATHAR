@@ -15,8 +15,8 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-002 | CI running the contract tests | Green on clean Windows and Ubuntu runners; red on a broken test | Done: merged in `485735e` |
 | ATH-101 | Interactive two-robot simulator and command center, desktop shortcut | Assignment section 34; `docs/SIMULATOR_AND_DASHBOARD.md` | Done: merged in `581e433` |
 | ATH-105 | Multi-waypoint mission planning and execution | Milestone section 3 and tests 1-16; `docs/WAYPOINT_MISSIONS.md` | In review (pull request 6) |
-| ATH-201 | MQTT with Mosquitto, Communication Lab, robot coordination, broker page | Milestone sections 4-7, 10, 12; tests 17-35; `docs/MQTT.md` | In review |
-| ATH-103 | Network monitoring and network fault lab | Milestone sections 8, 9, 15; tests 36-46 | Todo (assigned, after ATH-201) |
+| ATH-201 | MQTT with Mosquitto, Communication Lab, robot coordination, broker page | Milestone sections 4-7, 10, 12; tests 17-35; `docs/MQTT.md` | In review (pull request 7) |
+| ATH-103 | Network monitoring and network fault lab | Milestone sections 8, 9, 15; tests 36-46; `docs/NETWORK_MONITORING.md` | In review |
 
 ## Owner and team inputs
 

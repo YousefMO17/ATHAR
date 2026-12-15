@@ -93,6 +93,7 @@ main { overflow: auto; padding: 14px 16px 24px; }
 .banner.bad { background: #35151a; border-color: #8c3238; }
 .banner.warn { background: #33270f; border-color: #8a6720; }
 .banner.good { background: #10291f; border-color: #28614a; }
+.banner.info { background: #12223a; border-color: #2f4e78; }
 .toast { position: fixed; right: 16px; bottom: 16px; z-index: 5; max-width: 520px; margin: 0; display: flex; gap: 12px; align-items: center; box-shadow: 0 8px 30px #000a; }
 
 /* ---- shared pieces ---- */
@@ -325,6 +326,20 @@ button.link { background: none; border: none; padding: 0; min-height: 0; color: 
 .assign textarea { width: 100%; resize: vertical; font-family: ui-monospace, Consolas, monospace; }
 .assign button { margin-top: 22px; }
 .assign .values { grid-column: 1 / -1; }
+
+/* ---- network monitoring and fault testing (ATH-103) ---- */
+.network, .faults { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.network > .banner, .faults > .banner { grid-column: 1 / -1; margin: 0; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: baseline; }
+.rtt-chart { margin: 12px 0 0; }
+.rtt-chart svg { width: 100%; height: 170px; display: block; }
+.rtt-chart path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.rtt-chart .grid { stroke: #1d2a3d; }
+.rtt-chart text { fill: #8fa1b8; font-size: 11px; }
+.rtt-chart figcaption { display: flex; gap: 16px; font-size: 12px; color: #8fa1b8; }
+.fault-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin-bottom: 12px; }
+.fault-form .row { grid-column: 1 / -1; }
+ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .modes { grid-column: 1 / -1; }
 .mode-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .mode-list article { border: 1px solid var(--line); border-radius: 6px; padding: 12px; display: grid; gap: 8px; align-content: start; justify-items: start; }
@@ -347,7 +362,7 @@ button.link { background: none; border: none; padding: 0; min-height: 0; color: 
 @media (max-width: 1100px) {
   .shell { grid-template-columns: 170px minmax(0, 1fr); }
   .brand small, .mode, .health { display: none; }
-  .cards, .overview, .lab, .telemetry, .diagnostics, .settings, .comm, .broker { grid-template-columns: minmax(0, 1fr); }
+  .cards, .overview, .lab, .telemetry, .diagnostics, .settings, .comm, .broker, .network, .faults { grid-template-columns: minmax(0, 1fr); }
   .assign { grid-template-columns: 1fr; }
   .charts, .mode-list { grid-template-columns: 1fr 1fr; }
   .recording { grid-template-columns: 1fr; }

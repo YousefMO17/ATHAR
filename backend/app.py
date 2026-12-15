@@ -71,6 +71,19 @@ class AssignBody(Strict):
     waypoints: list[Waypoint] = Field(min_length=1, max_length=50)
 
 
+class ProbeBody(Strict):
+    enabled: bool
+    period_s: float = Field(1.0, ge=0.2, le=10)
+
+
+class FaultBody(Strict):
+    delay_ms: float = Field(0, ge=0, le=5000, allow_inf_nan=False)
+    jitter_ms: float = Field(0, ge=0, le=5000, allow_inf_nan=False)
+    drop_out_pct: float = Field(0, ge=0, le=100, allow_inf_nan=False)
+    drop_in_pct: float = Field(0, ge=0, le=100, allow_inf_nan=False)
+    link_down: bool = False
+
+
 class PowerBody(Strict):
     on: bool
 
@@ -208,6 +221,15 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
     @app.post("/api/network/broker/{action}")
     def broker(action: Literal["start", "stop", "restart"]):
         return core.broker_control(action)
+
+    @app.put("/api/network/probing")
+    def probing(body: ProbeBody):
+        core.set_probing(body.enabled, body.period_s)
+        return {"ok": True}
+
+    @app.put("/api/network/faults/{robot_id}")
+    def faults(robot_id: RobotId, body: FaultBody):
+        return core.set_faults(robot_id, body.model_dump())
 
     @app.post("/api/network/assign")
     def assign(body: AssignBody):

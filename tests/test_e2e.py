@@ -128,8 +128,9 @@ def test_operator_session(page, tmp_path):
     until(lambda: robot(page, "R01")["movement"] == "stationary")
     stopped = robot(page, "R01")
     assert stopped["linear_mps"] == 0
-    shown = page.get_by_test_id("marker-R01").get_attribute("data-x")
-    assert float(shown) == pytest.approx(stopped["pose"]["x_m"], abs=0.02)
+    # The marker follows the last pose message, which can arrive a moment after the stop report.
+    until(lambda: abs(float(page.get_by_test_id("marker-R01").get_attribute("data-x"))
+                      - robot(page, "R01")["pose"]["x_m"]) <= 0.02, timeout_s=5)
     assert robot(page, "R02")["pose"] == other
 
     # Send Sfaroot to a target and watch it approach gradually.
@@ -326,6 +327,34 @@ def test_communication_lab_and_broker_over_real_mqtt(page):
                               "params": {"plan_id": robot(page, "R02")["mission"]["plan_id"]}})
 
 
+def test_network_monitoring_and_fault_testing(page):
+    """Probes through the real broker, then an injected delay and a cut link on one robot client."""
+    open_page(page, "Network Monitoring")
+    page.get_by_role("button", name="Start probing").click()
+    links = lambda: {l["link"]: l for l in api(page, "/network")["monitor"]["links"]}
+    until(lambda: all(l["answered"] >= 3 for l in links().values()))
+    open_page(page, "Network Fault Testing")
+    form = page.get_by_test_id("faults-R02")
+    form.get_by_label("Added delay").fill("150")
+    form.get_by_role("button", name="Apply").click()
+    until(lambda: (api(page, "/network")["monitor"]["faults"]["R02"] or {}).get("delay_ms") == 150)
+    start = links()["GS→R02"]["probes"]
+    until(lambda: links()["GS→R02"]["probes"] >= start + 3)
+    assert links()["GS→R02"]["last_ms"] >= 300  # 150 ms in, 150 ms out, inside R02's client
+    form.get_by_role("button", name="Cut link").click()
+    form.get_by_role("button", name="Confirm: R02 leaves the broker").click()
+    until(lambda: {c["identity"]: c["presence"] for c in api(page, "/network")["clients"]}["R02"] is False)
+    shot(page, "network-fault-testing")
+    form.get_by_role("button", name="Restore link").click()
+    until(lambda: {c["identity"]: c["connected"] for c in api(page, "/network")["clients"]}["R02"] is True)
+    form.get_by_role("button", name="Clear faults").click()
+    until(lambda: not (api(page, "/network")["monitor"]["faults"]["R02"] or {}).get("active", True))
+    open_page(page, "Network Monitoring")
+    page.wait_for_timeout(1500)
+    shot(page, "network-monitoring")
+    page.get_by_role("button", name="Stop probing").click()
+
+
 def test_physical_modes_cannot_be_started(page):
     open_page(page, "Modes and Settings")
     for mode in ("hybrid", "hardware"):
@@ -355,7 +384,7 @@ def test_a_crashed_robot_is_visible_and_can_be_restarted(page):
 def test_layout_has_no_horizontal_overflow(page):
     for width, height in ((1366, 768), (1920, 1080)):
         page.set_viewport_size({"width": width, "height": height})
-        for link in page.get_by_role("navigation").get_by_role("link").all()[1:11]:
+        for link in page.get_by_role("navigation").get_by_role("link").all()[1:13]:
             link.click()
             page.wait_for_timeout(150)
             wide = page.evaluate("""() => { const m = document.querySelector('main');

@@ -8,6 +8,8 @@ import { Status, type Tone } from "./components/ui";
 import { Broker } from "./pages/Broker";
 import { Communication } from "./pages/Communication";
 import { Diagnostics } from "./pages/Diagnostics";
+import { Faults } from "./pages/Faults";
+import { Network } from "./pages/Network";
 import { Lab } from "./pages/Lab";
 import { Messages } from "./pages/Messages";
 import { Mission } from "./pages/Mission";
@@ -26,6 +28,8 @@ const PAGES: { id: string; title: string; render: (props: PageProps) => ReactNod
   { id: "telemetry", title: "Telemetry", render: (p) => <Telemetry {...p} /> },
   { id: "comm-lab", title: "Communication Lab", render: (p) => <Communication {...p} /> },
   { id: "broker", title: "MQTT Broker", render: (p) => <Broker {...p} /> },
+  { id: "network", title: "Network Monitoring", render: (p) => <Network {...p} /> },
+  { id: "faults", title: "Network Fault Testing", render: (p) => <Faults {...p} /> },
   { id: "messages", title: "Message Inspector", render: () => <Messages /> },
   { id: "recordings", title: "Recordings", render: (p) => <Recordings {...p} /> },
   { id: "diagnostics", title: "System Diagnostics", render: (p) => <Diagnostics {...p} /> },

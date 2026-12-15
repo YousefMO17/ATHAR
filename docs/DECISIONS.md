@@ -39,6 +39,7 @@
 | D-30 | When a robot loses the broker, manual movement and Go To stop and a running mission is paused; nothing resumes when the link returns | Same rule as D-27: one controller, nothing restarts by itself. A scout that keeps exploring offline is a later per-state choice (D-14) | Proposed in ATH-201, needs owner review |
 | D-31 | Over MQTT, R01 may send R02 only `STOP` and mission commands; manual driving of R02 stays with the ground station | Jaafar is mission authority (D-12) but needs no joystick over a lossy link | Proposed in ATH-201, needs owner review |
 | D-32 | Simulator extension raised to `sim-1.2` (additive): presence and Communication Lab messages | INTERFACES section 10 | Implementation choice in ATH-201, reversible |
+| D-33 | Network faults are injected inside each robot's own MQTT client (delay, jitter, drop per direction, cut link), seeded, cleared by every new experiment; never in the operating system or another host | Repeatable, safe on the owner's PC, needs no administrator rights; the broker and other clients still react for real. A Linux network emulator would be a separate, approved task | Implementation choice in ATH-103, reversible |
 
 D-17 to D-20 supersede the conflicting parts of the brief: the 30-day sprint (§2, §34, §38), and
 the default use of Docker, Terraform, AWS and monitoring tools (§25 to §27).

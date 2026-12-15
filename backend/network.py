@@ -27,6 +27,7 @@ class RobotEndpoint(Transport):
         self.link, self.robot_id = link, robot_id
         self._inbox: queue.Queue = queue.Queue()
         self._status = TransportStatus(name="mqtt", connected=False)
+        self.bytes_received = 0
 
     def start(self) -> None: ...
 
@@ -50,6 +51,7 @@ class RobotEndpoint(Transport):
             return None
         if not item[0].endswith("/sim/presence"):  # published by the client itself, not counted as sent
             self._status.received += 1
+        self.bytes_received += len(item[1])
         return item
 
     def status(self) -> TransportStatus:

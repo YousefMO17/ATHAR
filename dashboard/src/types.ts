@@ -147,6 +147,24 @@ export interface Network {
   assignment: { robot: RobotId; plan_id: string; command_id: string; state: string } | null;
   peers: Record<RobotId, string[]>;
   late_commands: Record<RobotId, number>;
+  monitor: Monitor;
+}
+
+export interface Faults {
+  delay_ms: number; jitter_ms: number; drop_out_pct: number; drop_in_pct: number; link_down: boolean;
+  active: boolean; dropped_out: number; dropped_in: number; delayed: number;
+}
+
+export interface LinkStats {
+  link: string; probes: number; answered: number; unanswered: number; unanswered_pct: number | null;
+  last_ms: number | null; min_ms: number | null; avg_ms: number | null; p95_ms: number | null;
+  max_ms: number | null; jitter_ms: number | null; series: [string, number | null][];
+}
+
+export interface Monitor {
+  probing: boolean; period_s: number; links: LinkStats[];
+  throughput: ({ ts: string } & Record<RobotId, { messages_per_s: number; bytes_per_s: number }>)[];
+  faults: Record<RobotId, Faults | null | undefined>;
 }
 
 export interface RobotSetup {

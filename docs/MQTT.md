@@ -228,7 +228,8 @@ missing broker fails the run instead of skipping.
 - The robot-side Communication Lab answers come from simulated sensors.
 - Telemetry sent while disconnected is lost, not buffered.
 - MQTT experiments are not exactly repeatable (section 7).
-- Network delay, loss and disconnection injection, and per-link statistics over time, are ATH-103.
+- Network delay, loss and disconnection injection, and per-link statistics over time: see
+  [NETWORK_MONITORING](NETWORK_MONITORING.md) (ATH-103).
 
 ## 13. Screens
 

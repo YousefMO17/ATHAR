@@ -58,6 +58,7 @@ def wait(condition, core=None, timeout_s=8.0):
             with core._lock:
                 core._receive()
                 core._expire_lab()
+                core._expire_commands()
         time.sleep(0.02)
     return result
 
@@ -274,7 +275,7 @@ def test_link_loss_pauses_the_mission_and_nothing_resumes_by_itself(mqtt_core):
     mqtt_core.advance(1.0)
     wait(lambda: mqtt_core.snapshot()["robots"][0]["mission"]["state"] == "PAUSED", mqtt_core)
     assert "link" in mqtt_core.snapshot()["robots"][0]["mission"]["reason"]
-    assert any(e["code"] == "LINK_RESTORED" for e in mqtt_core.events)
+    wait(lambda: any(e["code"] == "LINK_RESTORED" for e in mqtt_core.events), mqtt_core)  # sent just after
 
 
 def test_broker_controls_manage_only_athar_own_process(mqtt_core):
@@ -313,3 +314,102 @@ def test_falls_back_to_local_ipc_when_the_port_is_taken(tmp_path):
             assert any(e["code"] == "BROKER_UNAVAILABLE" for e in core.errors)
         finally:
             core.stop()
+
+
+# ---- network monitoring and fault testing (ATH-103) ------------------------------------
+from communication.faults import FaultInjector, FaultSettings  # noqa: E402
+
+
+def test_fault_injector_is_inactive_by_default_and_seeded():
+    sent = []
+    injector = FaultInjector(seed=1)
+    assert injector.outgoing("t", lambda: sent.append(1)) is True and injector.dropped_out == 0
+    injector.configure(FaultSettings(drop_out_pct=30), seed=7)
+    first = [injector.outgoing("t", lambda: None) for _ in range(1000)]
+    injector.configure(FaultSettings(drop_out_pct=30), seed=7)
+    assert first == [injector.outgoing("t", lambda: None) for _ in range(1000)]  # repeatable
+    assert 250 < first.count(False) < 350
+
+
+def test_fault_settings_are_bounded():
+    for bad in (FaultSettings(delay_ms=-1), FaultSettings(delay_ms=6000), FaultSettings(drop_in_pct=101)):
+        with pytest.raises(ValueError):
+            bad.check()
+
+
+def probe_until(core, link, count, timeout_s=20):
+    core.set_probing(True, 0.2)
+    def enough():
+        with core._lock:
+            core.monitor_tick(time.monotonic())
+        row = next(r for r in core.network_view()["monitor"]["links"] if r["link"] == link)
+        return row if row["probes"] >= count else None
+    return wait(enough, core, timeout_s)
+
+
+def test_probes_give_per_link_statistics(mqtt_core):
+    row = probe_until(mqtt_core, "R01→R02", 5)
+    assert row["answered"] == row["probes"] and row["unanswered_pct"] == 0
+    assert 0 < row["min_ms"] <= row["avg_ms"] <= row["p95_ms"] <= row["max_ms"] and row["jitter_ms"] >= 0
+
+
+def test_injected_delay_shows_in_the_measured_round_trip(mqtt_core):
+    baseline = probe_until(mqtt_core, "GS→R02", 3)["min_ms"]
+    mqtt_core.set_faults("R02", {"delay_ms": 200})
+    mqtt_core.probes.clear()
+    row = probe_until(mqtt_core, "GS→R02", 3)
+    # 200 ms on the way in and 200 ms on the way out, both inside R02's client
+    assert row["min_ms"] >= 400 > baseline
+    assert mqtt_core.supervisor["R02"].request("status")["faults"]["delayed"] > 0
+
+
+def test_injected_loss_is_counted_as_unanswered_probes_not_invented_times(mqtt_core):
+    mqtt_core.set_faults("R02", {"drop_in_pct": 100})
+    row = probe_until(mqtt_core, "GS→R02", 3, timeout_s=30)
+    assert row["answered"] == 0 and row["unanswered_pct"] == 100 and row["avg_ms"] is None
+    assert mqtt_core.supervisor["R02"].request("status")["faults"]["dropped_in"] > 0
+
+
+def test_a_command_lost_to_injected_loss_is_reported_as_failed(mqtt_core):
+    mqtt_core.set_faults("R01", {"drop_in_pct": 100})
+    command = mqtt_core.send_command("R01", "SET_SPEED", {"speed_mps": 0.5})
+    wait(lambda: mqtt_core.commands[command["id"]]["status"] != "submitted", mqtt_core, timeout_s=10)
+    assert mqtt_core.commands[command["id"]]["status"] == "failed"  # never shown as completed
+
+
+def test_cut_link_pauses_the_mission_and_restore_does_not_resume_it(mqtt_core):
+    mqtt_core.send_command("R02", "MISSION_START", {"plan_id": str(uuid.uuid4()), "replace": False,
+                                                    "waypoints": [{"waypoint_id": "S1", "x_m": 7.0, "y_m": -4.0}]})
+    mqtt_core.advance(1.0)
+    wait(lambda: (mqtt_core.snapshot()["robots"][1]["mission"] or {}).get("state") == "RUNNING", mqtt_core)
+    mqtt_core.set_faults("R02", {"link_down": True})
+    wait(lambda: mqtt_core.presence["R02"]["online"] is False, mqtt_core)
+    assert mqtt_core.send_command("R02", "STOP", {})["status"] == "submitted"  # broker takes it, nobody acts
+    mqtt_core.set_faults("R02", {})
+    wait(lambda: mqtt_core.presence["R02"]["online"], mqtt_core, timeout_s=15)
+    mqtt_core.advance(1.0)
+    wait(lambda: mqtt_core.snapshot()["robots"][1]["mission"]["state"] == "PAUSED", mqtt_core)
+    assert mqtt_core.supervisor["R02"].request("status")["transport"]["reconnects"] == 1
+
+
+def test_faults_are_cleared_by_a_new_experiment(mqtt_core):
+    mqtt_core.set_faults("R01", {"delay_ms": 100, "drop_out_pct": 10})
+    mqtt_core.reset()
+    assert mqtt_core.supervisor["R01"].request("status")["faults"]["active"] is False
+
+
+def test_throughput_is_measured_per_robot(mqtt_core):
+    for _ in range(3):
+        mqtt_core.advance(1.0)
+        with mqtt_core._lock:
+            mqtt_core._receive()
+            mqtt_core._monitor_at = 0
+            mqtt_core.monitor_tick(time.monotonic())
+        time.sleep(0.3)
+    rates = mqtt_core.network_view()["monitor"]["throughput"]
+    assert rates and all(rates[-1][r]["messages_per_s"] > 0 for r in ("R01", "R02"))
+
+
+def test_fault_testing_needs_mqtt(core):
+    with pytest.raises(Refused):
+        core.set_faults("R01", {"delay_ms": 10})

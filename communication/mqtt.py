@@ -70,6 +70,7 @@ class MqttTransport(Transport):
         self._ever_connected = False
         self._closing = False
         self.connected_at: float | None = None
+        self.held_down = False  # link cut on purpose by the fault injector
         self.broker_acks = 0
         self.client = paho.Client(paho.CallbackAPIVersion.VERSION2, client_id=settings.client_id,
                                   protocol=paho.MQTTv5)
@@ -91,6 +92,20 @@ class MqttTransport(Transport):
         self.client.connect_async(self.settings.host, self.settings.port, self.settings.keepalive_s,
                                   clean_start=True, properties=connect)
         self.client.loop_start()
+
+    def set_link(self, up: bool) -> None:
+        """Fault testing: leave the broker and stay away, or come back. Never used in normal operation.
+
+        Going down is announced with the offline presence, like a clean stop; the broker's last will
+        covers the case of a client that vanishes without a word.
+        """
+        if up and self.held_down:
+            self.held_down = self._closing = False
+            self.start()
+        elif not up and not self.held_down:
+            self.held_down = True
+            self.stop()
+            self._status.detail = "link cut by the fault injector"
 
     def wait_connected(self, timeout_s: float = 5.0) -> bool:
         deadline = time.monotonic() + timeout_s

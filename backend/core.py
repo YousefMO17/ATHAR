@@ -30,6 +30,9 @@ ACK_TIMEOUT_S = 3.0
 TERMINAL = {"rejected", "completed", "cancelled", "failed"}
 LAB_TIMEOUT_S = 3.0
 LAB_KINDS = ("ping", "status", "position", "battery", "notify")
+PROBE_LINKS = (("GS", "R01"), ("GS", "R02"), ("R01", "R02"))
+MONITOR_PERIOD_S = 1.0
+SERIES = 180  # points kept per link: three minutes at one probe per second
 
 log = logging.getLogger("athar.core")
 
@@ -74,6 +77,12 @@ class Core:
         self.broker_failure: dict | None = None
         self.presence: dict[str, dict] = {}
         self.lab: OrderedDict[str, dict] = OrderedDict()
+        self.probes: OrderedDict[str, dict] = OrderedDict()
+        self.probing = False
+        self.probe_period_s = 1.0
+        self._probe_at = 0.0
+        self._monitor_at = 0.0
+        self.throughput: deque[dict] = deque(maxlen=SERIES)
         self.started_at = time.monotonic()
         if warning:
             self._event("SETTINGS_INVALID", "warning", warning)
@@ -139,7 +148,7 @@ class Core:
             raise Refused("this needs the MQTT transport; switch it on in Settings")
         return self.network
 
-    def lab_request(self, source: str, to: str, kind: str, text: str = "") -> dict:
+    def lab_request(self, source: str, to: str, kind: str, text: str = "", *, probe: bool = False) -> dict:
         """Communication Lab: one real request over the broker, answered by the other side."""
         with self._lock:
             self._need_network()
@@ -174,23 +183,29 @@ class Core:
                     raise Refused(str(error)) from error
                 if not answer:
                     raise Refused(runtime.error or f"{source} process failed")
+                if answer.get("sent") is False:
+                    entry.update(outcome="not_sent", detail=f"{source} is not connected to the broker")
                 self._receive_from(runtime, answer["transport"]["sent"])
-            self.lab[entry["request_id"]] = entry
-            while len(self.lab) > 100:
-                self.lab.popitem(last=False)
+            store, limit = (self.probes, 3 * SERIES * len(PROBE_LINKS)) if probe else (self.lab, 100)
+            store[entry["request_id"]] = entry
+            while len(store) > limit:
+                store.popitem(last=False)
             return self._lab_view(entry)
 
     def _lab_view(self, entry: dict) -> dict:
         return {k: v for k, v in entry.items() if not k.startswith("_")}
 
+    def _lab_entry(self, request_id: str) -> dict | None:
+        return self.lab.get(request_id) or self.probes.get(request_id)
+
     def _lab_finished(self, request_id: str, outcome: str, rtt_ms: float | None, detail: str) -> None:
-        entry = self.lab.get(request_id)
+        entry = self._lab_entry(request_id)
         if entry and entry["outcome"] == "pending":
             entry.update(outcome=outcome, rtt_ms=rtt_ms, detail=detail)
 
     def _expire_lab(self) -> None:
         now = time.perf_counter()
-        for entry in self.lab.values():
+        for entry in [*self.lab.values(), *self.probes.values()]:
             # Robots time out their own requests and report it; this is the backstop.
             limit = LAB_TIMEOUT_S if entry["from"] == "GS" else LAB_TIMEOUT_S * 2
             if entry["outcome"] == "pending" and now - entry["_since"] > limit:
@@ -250,6 +265,81 @@ class Core:
                 self._event("BROKER_STARTED", "info", f"ATHAR broker started, pid {link.broker.pid}")
             return link.broker.info()
 
+    # ======================== network monitoring and faults (ATH-103) ==========
+    def set_probing(self, enabled: bool, period_s: float = 1.0) -> None:
+        with self._lock:
+            if enabled:
+                self._need_network()
+            self.probing, self.probe_period_s = enabled, period_s
+            self._event("PROBING", "info", f"link probes {'every %g s' % period_s if enabled else 'stopped'}")
+
+    def monitor_tick(self, now: float) -> None:
+        """Once a second: throughput sample; and, if probing is on, one ping per link."""
+        if not self.network:
+            return
+        if now - self._monitor_at >= MONITOR_PERIOD_S:
+            self._monitor_at = now
+            self.throughput.append({"t": now, "ts": utc_now(), **{
+                robot_id: {"messages": e.status().received, "bytes": e.bytes_received}
+                for robot_id, e in self.network.endpoints.items()}})
+        if self.probing and now - self._probe_at >= self.probe_period_s:
+            self._probe_at = now
+            for source, to in PROBE_LINKS:
+                try:
+                    self.lab_request(source, to, "ping", probe=True)
+                except Refused:
+                    pass  # a powered-off sender cannot probe; its link shows no new samples
+
+    def set_faults(self, robot_id: str, values: dict) -> dict:
+        """Application-level faults inside one robot's MQTT client. See communication/faults.py."""
+        with self._lock:
+            self._need_network()
+            runtime = self.supervisor[robot_id]
+            if not runtime.running:
+                raise Refused(f"{robot_id} process is not running")
+            try:
+                answer = self._guard(runtime, lambda: runtime.request("faults", values=values))
+            except (ValueError, TypeError) as error:
+                raise Refused(str(error)) from error
+            if not answer:
+                raise Refused(runtime.error or "robot process failed")
+            faults = answer["faults"]
+            self.experiment["interventions"] += 1
+            described = ", ".join(f"{k} {v:g}" for k, v in values.items() if k != "link_down" and v)
+            self._event("FAULTS_SET", "warning" if faults["active"] else "info",
+                        f"{robot_id}: " + ("link cut" if values.get("link_down") else described or "all faults cleared"))
+            return faults
+
+    def _monitor_view(self) -> dict:
+        links = []
+        for source, to in PROBE_LINKS:
+            entries = [e for e in self.probes.values() if e["from"] == source and e["to"] == to][-SERIES:]
+            done = [e for e in entries if e["outcome"] != "pending"]
+            rtts = [e["rtt_ms"] for e in done if e["rtt_ms"] is not None]
+            ordered = sorted(rtts)
+            jitter = (sum(abs(a - b) for a, b in zip(rtts, rtts[1:])) / (len(rtts) - 1)) if len(rtts) > 1 else None
+            links.append({
+                "link": f"{source}→{to}", "probes": len(done), "answered": len(rtts),
+                "unanswered": len(done) - len(rtts),
+                "unanswered_pct": round(100 * (len(done) - len(rtts)) / len(done), 1) if done else None,
+                "last_ms": rtts[-1] if rtts else None, "min_ms": ordered[0] if ordered else None,
+                "avg_ms": round(sum(rtts) / len(rtts), 3) if rtts else None,
+                "p95_ms": ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))] if ordered else None,
+                "max_ms": ordered[-1] if ordered else None,
+                "jitter_ms": round(jitter, 3) if jitter is not None else None,
+                "series": [[e["sent_at"], e["rtt_ms"]] for e in done][-120:],
+            })
+        rates = []
+        samples = list(self.throughput)
+        for a, b in zip(samples, samples[1:]):
+            span = b["t"] - a["t"]
+            rates.append({"ts": b["ts"], **{r: {"messages_per_s": round((b[r]["messages"] - a[r]["messages"]) / span, 2),
+                                                 "bytes_per_s": round((b[r]["bytes"] - a[r]["bytes"]) / span, 1)}
+                                             for r in ROBOTS}})
+        return {"probing": self.probing, "period_s": self.probe_period_s, "links": links,
+                "throughput": rates[-120:],
+                "faults": {r: self.supervisor[r].info.get("faults") for r in ROBOTS}}
+
     def network_view(self) -> dict:
         link = self.network
         clients = []
@@ -287,6 +377,7 @@ class Core:
             "assignment": r01.get("assignment"),
             "peers": {r: self.supervisor[r].info.get("peers", []) for r in ROBOTS},
             "late_commands": {r: self.supervisor[r].info.get("late_commands", 0) for r in ROBOTS},
+            "monitor": self._monitor_view(),
         }
 
     def _run_engine(self) -> None:
@@ -301,6 +392,7 @@ class Core:
                     self._receive()
                     self._expire_commands()
                     self._expire_lab()
+                    self.monitor_tick(now)
                     if self.run_state == "running":
                         self._budget += elapsed * self.speed / self.config.dt_s
                         ticks = min(int(self._budget), MAX_TICKS_PER_BATCH)
@@ -672,7 +764,7 @@ class Core:
                 self._set_status(command, payload["status"], payload["reason"], payload.get("detail", ""),
                             by=robot_id)
         elif message["type"] == "sim.lab.response" and payload["to"] == "GS":
-            if (entry := self.lab.get(payload["request_id"])) and entry["outcome"] == "pending":
+            if (entry := self._lab_entry(payload["request_id"])) and entry["outcome"] == "pending":
                 rtt = round((time.perf_counter() - entry["_since"]) * 1000, 3)
                 self._lab_finished(payload["request_id"], "answered" if payload["ok"] else "refused",
                                    rtt, payload["reason"] or "")

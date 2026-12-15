@@ -18,6 +18,7 @@ import time
 import traceback
 
 from communication.contracts import MessageBuilder
+from communication.faults import FaultInjector, FaultSettings
 from communication.mqtt import MqttSettings, MqttTransport
 from communication.transport import Transport
 from robotics.agent import AgentConfig, RobotAgent
@@ -66,6 +67,9 @@ class RobotWorker:
             result = self.agent.send_lab(request["request_id"], request["to"], request["kind"],
                                          request.get("text", ""))
             return {**self.snapshot(), **result}
+        elif op == "faults":
+            self._require_network(powered=False)
+            self.set_faults(FaultSettings(**request["values"]))
         elif op == "assign":
             self._require_network()
             result = self.agent.assign_scout(request["robot"], request["plan_id"], request["waypoints"])
@@ -74,10 +78,17 @@ class RobotWorker:
             raise ValueError(f"unknown control request {op!r}")
         return self.snapshot()
 
-    def _require_network(self) -> None:
+    def set_faults(self, settings: FaultSettings) -> None:
+        faults = getattr(self.transport, "faults", None)
+        if faults is None:
+            return
+        faults.configure(settings)
+        self.transport.set_link(not settings.link_down)
+
+    def _require_network(self, powered: bool = True) -> None:
         if self.transport.name != "mqtt":
-            raise ValueError("robot-to-robot messages need the MQTT transport")
-        if not self.powered:
+            raise ValueError("this needs the MQTT transport")
+        if powered and not self.powered:
             raise ValueError(f"{self.robot_id} is powered off")
 
     def snapshot(self) -> dict:
@@ -85,12 +96,14 @@ class RobotWorker:
             "pid": os.getpid(), "tick": self.tick, "powered": self.powered,
             "session_id": self.builder.session_id, "fingerprint": self._digest.hexdigest()[:16],
             "transport": self.transport.status().as_dict(), "late_commands": self.late_commands,
+            "faults": self.transport.faults.as_dict() if getattr(self.transport, "faults", None) else None,
             "peers": sorted(self.agent.peers) if self.agent else [],
             "assignment": self.agent.assignment if self.agent else None,
             "overrides": self.hw.overrides.model_dump(exclude_none=True) if self.hw else {},
         }
 
     def _reset(self, config: SimConfig, tick: int) -> None:
+        self.set_faults(FaultSettings())  # every experiment starts without injected faults
         while self.transport.receive() is not None:
             pass  # commands of the previous experiment must never run in this one
         self.config, self.tick = config, tick
@@ -200,7 +213,7 @@ def run(robot_id: str, mission_id: str, transport: Transport | MqttSettings, con
     if isinstance(transport, MqttSettings):  # this robot's own MQTT client, opened in its process
         builder = MessageBuilder(robot_id, mission_id, source="simulated")
         transport.online, transport.offline = presence(builder, transport, True), presence(builder, transport, False)
-        transport = MqttTransport(transport)
+        transport = MqttTransport(transport, faults=FaultInjector(seed=sum(map(ord, robot_id))))
     transport.start()
     if transport.name == "mqtt" and not transport.wait_connected(5):
         log.warning("not connected to the broker yet: %s", transport.status().detail)

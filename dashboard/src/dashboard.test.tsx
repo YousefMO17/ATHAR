@@ -11,7 +11,7 @@ import { problems } from "./format";
 import { changes } from "./pages/Telemetry";
 import { FUTURE } from "./pages/FutureModule";
 import { applyUpdate, notify, setDisconnected } from "./store";
-import type { MissionReport, Robot, RobotId, Sample, State } from "./types";
+import type { LinkStats, MissionReport, Robot, RobotId, Sample, State } from "./types";
 
 const robot = (id: RobotId, change: Partial<Robot> = {}): Robot => ({
   id, name: id === "R01" ? "Jaafar" : "Sfaroot", role: "rover", source: "simulated",
@@ -43,6 +43,7 @@ function network(change: Partial<State["network"]> = {}): State["network"] {
       identity, client_id: `athar-${identity.toLowerCase()}`, username: `athar-${identity.toLowerCase()}`,
       connected: true, presence: true, presence_reason: "connected", presence_at: null })),
     lab: [], lab_summary: [], assignment: null, peers: { R01: ["R02"], R02: ["R01"] }, late_commands: { R01: 0, R02: 0 },
+    monitor: { probing: false, period_s: 1, links: [], throughput: [], faults: { R01: null, R02: null } },
     ...change,
   };
 }
@@ -271,4 +272,38 @@ test("the broker page lists every client and marks missing statistics as unavail
   for (const id of ["GS", "R01", "R02"]) expect(within(screen.getByTestId(`client-${id}`)).getByText("Connected")).toBeTruthy();
   expect(screen.getByText("2.1.4")).toBeTruthy();
   expect(screen.getAllByText("unavailable").length).toBeGreaterThan(0);
+});
+
+const link = (name: string, change: Partial<LinkStats> = {}): LinkStats => ({
+  link: name, probes: 4, answered: 3, unanswered: 1, unanswered_pct: 25, last_ms: 12, min_ms: 10, avg_ms: 12,
+  p95_ms: 14, max_ms: 14, jitter_ms: 2,
+  series: [["2026-01-01T00:00:00Z", 10], ["2026-01-01T00:00:01Z", null], ["2026-01-01T00:00:02Z", 12], ["2026-01-01T00:00:03Z", 14]],
+  ...change,
+});
+
+test("network monitoring shows measured statistics and breaks the line at unanswered probes", () => {
+  show("network", undefined, { network: network({ monitor: {
+    probing: true, period_s: 1, throughput: [],
+    links: [link("GS→R01"), link("GS→R02", { probes: 0, answered: 0, unanswered: 0, unanswered_pct: null, last_ms: null,
+      min_ms: null, avg_ms: null, p95_ms: null, max_ms: null, jitter_ms: null, series: [] }), link("R01→R02")],
+    faults: { R01: null, R02: null } } }) });
+  const row = screen.getByTestId("link-GS→R01");
+  expect(within(row).getByText("1 (25.0 %)")).toBeTruthy();
+  expect(within(screen.getByTestId("link-GS→R02")).getAllByText("—").length).toBeGreaterThan(5);
+  const path = document.querySelector(".rtt-chart path")!.getAttribute("d")!;
+  expect(path.match(/M/g)!.length).toBe(2);  // the unanswered probe splits the line in two
+});
+
+test("fault testing applies values to one robot and needs two clicks to cut a link", async () => {
+  answer = () => [200, {}];
+  show("faults");
+  const form = screen.getByTestId("faults-R02");
+  fireEvent.change(within(form).getByLabelText(/Added delay/), { target: { value: "150" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Apply" }));
+  await waitFor(() => expect(requests.at(-1)).toMatchObject({ method: "PUT", path: "/api/network/faults/R02", body: { delay_ms: 150 } }));
+  const count = requests.length;
+  fireEvent.click(within(form).getByRole("button", { name: "Cut link" }));
+  expect(requests.length).toBe(count);
+  fireEvent.click(within(form).getByRole("button", { name: /Confirm: R02 leaves the broker/ }));
+  await waitFor(() => expect(requests.at(-1)?.body).toMatchObject({ link_down: true }));
 });
