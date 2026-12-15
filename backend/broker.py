@@ -138,7 +138,7 @@ class BrokerManager:
             "sys_interval 2",
             "max_queued_messages 200",
             "max_inflight_messages 20",
-            "message_size_limit 262144",
+            "max_packet_size 262144",
             "max_keepalive 60",
             "log_dest stdout",
             "log_type error",
