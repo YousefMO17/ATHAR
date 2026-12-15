@@ -46,11 +46,21 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y mosquitto
+          sudo apt-get install -y mosquitto mosquitto-clients
           sudo systemctl stop mosquitto || true
+          test -x /usr/sbin/mosquitto
+      # The official installer, pinned by SHA-256: mosquitto.org publishes no checksum or signature
+      # for it, so the hash recorded when the owner's copy was installed is the reference.
       - name: Install Mosquitto (Windows)
         if: runner.os == 'Windows'
-        run: choco install mosquitto -y --no-progress
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\mosquitto-2.1.4-install-windows-x64.exe"
+          Invoke-WebRequest https://mosquitto.org/files/binary/win64/mosquitto-2.1.4-install-windows-x64.exe -OutFile $file
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+          if ($hash -ne "034017C8F8E3B5B86BDBD971F6C5184370311058E4DE7B96A0F10204BBB9E7C8") { throw "unexpected installer hash $hash" }
+          Start-Process $file -ArgumentList "/S" -Wait
+          if (-not (Test-Path "C:\Program Files\mosquitto\mosquitto.exe")) { throw "Mosquitto was not installed" }
       # Includes the browser tests: both runner images ship with Google Chrome.
       - run: python -m pytest -v
         env:
