@@ -11,7 +11,7 @@ import { problems } from "./format";
 import { changes } from "./pages/Telemetry";
 import { FUTURE } from "./pages/FutureModule";
 import { applyUpdate, notify, setDisconnected } from "./store";
-import type { Robot, RobotId, Sample, State } from "./types";
+import type { MissionReport, Robot, RobotId, Sample, State } from "./types";
 
 const robot = (id: RobotId, change: Partial<Robot> = {}): Robot => ({
   id, name: id === "R01" ? "Jaafar" : "Sfaroot", role: "rover", source: "simulated",
@@ -20,7 +20,7 @@ const robot = (id: RobotId, change: Partial<Robot> = {}): Robot => ({
   movement: "stationary", pose: { x_m: 1.234, y_m: -2, yaw_rad: 0 }, linear_mps: 0, angular_radps: 0,
   battery: { soc_pct: 80, voltage_v: 11 }, distance_m: 0, target: null, remaining_m: null,
   target_speed_mps: 0.5, max_speed_mps: 1, overrides: {}, seq: 3, received: 9, samples: 1, missed_seq: 0,
-  stale_dropped: 0, transport: null, ...change,
+  stale_dropped: 0, transport: null, mission: null, ...change,
 });
 
 const state = (robots: Robot[], change: Partial<State> = {}): State => ({
@@ -154,4 +154,74 @@ test("silence is drawn as a gap and only real changes are listed", () => {
   const series = [sample("R01", 1, 0), sample("R01", 2, 1), sample("R01", 3, 9, { state: "BOOTING" })];
   expect([...align([series], (s) => s.x_m)[1]]).toEqual([0, 0, null, 0]);
   expect(changes(series).map((s) => s.i)).toEqual([1, 3]);
+});
+
+const report = (change: Partial<MissionReport> = {}): MissionReport => ({
+  plan_id: "p-1", state: "RUNNING", revision: 3, active_waypoint_id: "J2", started_at_s: 1, finished_at_s: null,
+  distance_m: 2.5, reason: null, progress: { total: 4, done: 1, remaining: 3, reached: 1 },
+  waypoints: [
+    { waypoint_id: "J1", x_m: 1, y_m: 1, speed_mps: null, status: "reached", at_s: 4, reason: null },
+    { waypoint_id: "J2", x_m: 2, y_m: 2, speed_mps: null, status: "active", at_s: 4, reason: null },
+    { waypoint_id: "J3", x_m: 3, y_m: 3, speed_mps: null, status: "pending", at_s: null, reason: null },
+    { waypoint_id: "J4", x_m: 4, y_m: 4, speed_mps: 0.3, status: "pending", at_s: null, reason: null },
+  ],
+  ...change,
+});
+
+function planMission() {
+  show("mission");
+  fireEvent.click(screen.getByRole("radio", { name: "Waypoint mission" }));
+  const add = (x: string, y: string) => {
+    const form = screen.getByRole("button", { name: "Add waypoint" }).closest("form")!;
+    fireEvent.change(within(form).getByLabelText(/^X/), { target: { value: x } });
+    fireEvent.change(within(form).getByLabelText(/^Y/), { target: { value: y } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add waypoint" }));
+  };
+  return add;
+}
+
+test("waypoints are planned locally, reordered, then sent once in the displayed order", async () => {
+  const add = planMission();
+  add("1", "1"); add("2", "-1"); add("3", "2");
+  expect(requests).toEqual([]); // planning sends nothing
+  const ids = () => within(screen.getByTestId("waypoint-table")).getAllByRole("row").slice(1)
+    .map((r) => within(r).getAllByRole("cell")[1].textContent);
+  expect(ids()).toEqual(["J1", "J2", "J3"]);
+  fireEvent.click(screen.getByRole("button", { name: "Move J3 up" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move J3 up" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete J2" }));
+  expect(ids()).toEqual(["J3", "J1"]);
+  expect(screen.getByTestId("waypoint-J3").getAttribute("data-label")).toBe("1"); // map renumbered
+  fireEvent.click(screen.getByRole("button", { name: "Start mission (2)" }));
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests[0].body).toMatchObject({ robot_id: "R01", name: "MISSION_START", params: {
+    replace: false, waypoints: [{ waypoint_id: "J3", x_m: 3, y_m: 2 }, { waypoint_id: "J1", x_m: 1, y_m: 1 }] } });
+});
+
+test("a waypoint outside the area or with bad numbers is not accepted", async () => {
+  const add = planMission();
+  add("11", "0");
+  expect((await screen.findByRole("alert")).textContent).toContain("outside the operating area");
+  expect(screen.queryByTestId("waypoint-table")).toBeNull();
+});
+
+test("a running mission is shown from the robot's report and edits need an explicit apply", async () => {
+  show("mission", [robot("R01", { mission: report(), movement: "mission" }), robot("R02")]);
+  fireEvent.click(screen.getByRole("radio", { name: "Waypoint mission" }));
+  expect(screen.getByTestId("mission-status").textContent).toContain("Waypoint 2 of 4 (J2)");
+  expect(screen.getByRole("button", { name: "Forward" })).toHaveProperty("disabled", true); // one controller
+  expect(screen.getByRole("button", { name: "STOP" })).toHaveProperty("disabled", false);
+  expect(screen.queryByRole("button", { name: "Move J2 up" })).toBeNull(); // the active target is fixed
+  fireEvent.click(screen.getByRole("button", { name: "Move J4 up" }));
+  expect(requests).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Apply queue changes" }));
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests[0].body).toEqual({ robot_id: "R01", name: "MISSION_UPDATE", params: { plan_id: "p-1", pending: [
+    { waypoint_id: "J4", x_m: 4, y_m: 4, speed_mps: 0.3 }, { waypoint_id: "J3", x_m: 3, y_m: 3 }] } });
+  const skip = screen.getByRole("button", { name: "Skip J2" });
+  fireEvent.click(skip);
+  expect(requests).toHaveLength(1); // first click only arms it
+  fireEvent.click(screen.getByRole("button", { name: "Confirm skip" }));
+  await waitFor(() => expect(requests[1].body).toEqual({ robot_id: "R01", name: "MISSION_SKIP",
+    params: { plan_id: "p-1", waypoint_id: "J2" } }));
 });

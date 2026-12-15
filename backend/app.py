@@ -2,7 +2,6 @@
 import asyncio
 import json
 import logging
-import math
 import os
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -16,6 +15,7 @@ from pydantic import Field, field_validator
 
 from backend.core import Core, Refused
 from backend.settings import VERSION, Deployment, Preferences
+from robotics.agent import finite
 from simulation.config import Overrides, RobotId, SimConfig, Strict
 
 LIVE_PERIOD_S = 0.1
@@ -40,14 +40,16 @@ MODES = [
 
 class CommandBody(Strict):
     robot_id: RobotId
-    name: Literal["MOVE", "RENEW_LEASE", "SET_SPEED", "GO_TO", "STOP", "DISABLE_MOTORS"]
+    name: Literal["MOVE", "RENEW_LEASE", "SET_SPEED", "GO_TO", "STOP", "DISABLE_MOTORS",
+                  "MISSION_START", "MISSION_PAUSE", "MISSION_RESUME", "MISSION_CANCEL",
+                  "MISSION_SKIP", "MISSION_UPDATE", "MISSION_CLEAR"]
     params: dict = {}
 
     @field_validator("params")
     @classmethod
     def finite(cls, params: dict) -> dict:
         """Python accepts NaN and 1e999 in JSON; browsers cannot read them back."""
-        if any(isinstance(v, float) and not math.isfinite(v) for v in params.values()):
+        if not finite(params):
             raise ValueError("numbers must be finite")
         return params
 

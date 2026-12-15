@@ -47,9 +47,10 @@ Editable version: [diagrams/athar_simulator.drawio](diagrams/athar_simulator.dra
 | `communication/ipc.py` | Local IPC adapter with bounded queues |
 | `robotics/hardware.py` | `RobotHardware` interface |
 | `robotics/motion.py` | Go To controller |
+| `robotics/mission.py` | Waypoint mission queue and states ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)) |
 | `robotics/agent.py` | `RobotAgent`: command safety, lifecycle, telemetry. Same code for both robots |
 | `simulation/hardware.py` | `SimulatedHardware`: kinematics, battery, sensor faults |
-| `simulation/config.py`, `scenarios.py` | Validated configuration, ten built-in scenarios |
+| `simulation/config.py`, `scenarios.py` | Validated configuration, eleven built-in scenarios |
 | `simulation/robot_process.py` | One virtual robot process |
 | `backend/core.py` | The single authority over time, commands and live state |
 | `backend/supervisor.py`, `registry.py`, `recorder.py`, `settings.py` | Processes, state cache, recordings, configuration |

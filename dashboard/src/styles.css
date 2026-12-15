@@ -162,7 +162,7 @@ tbody th { font-weight: 600; }
 .mini-map .map { height: 372px; }
 
 /* ---- mission ---- */
-.mission { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 344px; align-items: stretch; height: calc(100vh - 98px); min-height: 560px; }
+.mission { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 384px; align-items: stretch; height: calc(100vh - 98px); min-height: 560px; }
 .map-panel { display: flex; flex-direction: column; padding: 10px; }
 .map { position: relative; overflow: hidden; border-radius: 4px; min-height: 0; }
 .map-panel .map { flex: 1; }
@@ -183,6 +183,31 @@ tbody th { font-weight: 600; }
 .map .marker text { fill: var(--text); font-size: 13px; paint-order: stroke; stroke: #070d15; stroke-width: 3px; }
 .map .marker.dim { opacity: 0.5; }
 .map .selected { fill: none; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.map .planned { fill: none; stroke-width: 1.5; stroke-opacity: 0.6; }
+.map .draft-line { fill: none; stroke: #ffd98a; stroke-width: 1.5; stroke-dasharray: 6 4; }
+.map .waypoint { cursor: pointer; }
+.map .waypoint circle { fill: #0b1420; stroke-width: 2; }
+.map .waypoint text { fill: var(--text); font-size: 11px; font-weight: 600; paint-order: stroke; stroke: #0b1420; stroke-width: 2px; }
+.map .waypoint.active text { fill: #fff; stroke: none; }
+.map .waypoint .halo { fill: none; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.map .waypoint.reached circle { stroke: var(--good); stroke-opacity: 0.8; }
+.map .waypoint.reached text { fill: var(--good); stroke: none; }
+.map .waypoint.reached .num { fill: var(--muted); font-size: 10px; font-weight: 400; }
+.map .waypoint.skipped circle, .map .waypoint.cancelled circle { stroke: var(--muted); stroke-dasharray: 3 3; }
+.map .waypoint.skipped text, .map .waypoint.cancelled text { fill: var(--muted); }
+.map .waypoint.failed circle { stroke: var(--bad); }
+.map .waypoint.draft circle { stroke-dasharray: 4 2; }
+.map .waypoint.draft text { fill: #ffd98a; }
+.map .waypoint .chosen { fill: none; stroke: #fff; stroke-width: 1.5; }
+.map-legend { position: absolute; left: 34px; top: 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; max-width: calc(100% - 330px); font-size: 12px; color: var(--muted); background: #070d15cc; padding: 4px 8px; border-radius: 3px; pointer-events: none; }
+.map-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.map-legend .line { width: 18px; border-top: 2px solid var(--r01); opacity: 0.6; }
+.map-legend .line.draft { border-top: 2px dashed #ffd98a; opacity: 1; }
+.map-legend .line.travelled { opacity: 1; }
+.map-legend .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--r01); }
+.map-legend .dot.active { background: var(--r01); }
+.map-legend .dot.reached { border-color: var(--good); }
+.map-legend .dot.skipped { border: 2px dashed var(--muted); }
 .map-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
 .map-note { position: absolute; right: 8px; bottom: 22px; font-size: 12px; color: var(--muted); background: #070d15cc; padding: 2px 6px; border-radius: 3px; pointer-events: none; }
 .map-note b { color: var(--text); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -201,6 +226,32 @@ tbody th { font-weight: 600; }
 .field.speed b { color: var(--text); }
 .goto { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .goto .primary:last-child { grid-column: 1 / 3; }
+.nav-mode { display: flex; margin-bottom: 10px; }
+.nav-mode button { flex: 1; }
+.segmented button[aria-checked="true"] { background: #1b2f4c; border-color: #5b8de0; font-weight: 600; }
+.callout { font-size: 13px; color: var(--text); background: #142033; border: 1px solid #304562; border-left: 3px solid #5b8de0; border-radius: 4px; padding: 8px 10px; }
+.callout.warn { border-left-color: var(--warn); }
+.callout button { margin-top: 6px; }
+button.link { background: none; border: none; padding: 0; min-height: 0; color: #8db4ff; text-decoration: underline; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.waypoints { display: grid; gap: 10px; }
+.add-waypoint, .edit-waypoint { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+.edit-waypoint { grid-template-columns: auto 1fr 1fr 1fr; background: #142033; border-radius: 4px; padding: 6px 8px; }
+.edit-waypoint > b { align-self: center; }
+.waypoint-table { width: 100%; font-size: 12.5px; border-collapse: collapse; }
+.waypoint-table th, .waypoint-table td { padding: 4px 4px; text-align: left; white-space: nowrap; }
+.waypoint-table td:nth-child(3), .waypoint-table td:nth-child(4), .waypoint-table td:nth-child(5) { font-variant-numeric: tabular-nums; }
+.waypoint-table tbody tr { border-top: 1px solid var(--line); cursor: pointer; }
+.waypoint-table tbody tr[draggable="true"] { cursor: grab; }
+.waypoint-table tbody tr[aria-selected="true"] { background: #1b2f4c; }
+.waypoint-table .status { font-size: 12px; }
+.row-actions { display: flex; gap: 3px; justify-content: flex-end; }
+.row-actions button { min-height: 24px; padding: 0 6px; font-size: 12px; }
+.mission-status { display: grid; gap: 4px; }
+.mission-status .meter { height: 8px; }
+.mission-status .meter i { display: block; height: 100%; background: var(--good); }
+.mission-actions button { flex: 1 1 auto; }
+.finished { display: grid; gap: 6px; font-size: 13px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .progress { display: flex; gap: 10px; min-height: 22px; align-items: center; font-size: 13px; }
 
 /* ---- lab ---- */

@@ -32,6 +32,9 @@
 | D-23 | Each virtual robot is its own process; local IPC behind a `Transport` interface until MQTT | Real process separation without choosing a broker yet | Accepted (owner, ATH-101) |
 | D-24 | Robot processes advance in lockstep on a tick counter owned by Core | Repeatable experiments | Implementation choice in ATH-101, reversible |
 | D-25 | Node.js for building comes from PATH, or from a pip package inside `.venv` | No system-wide installation or administrator rights | Implementation choice in ATH-101, reversible |
+| D-26 | Waypoint missions are executed and stored by the robot; the dashboard only plans and shows them | Robot autonomy, no browser loop in the control path, same split as a later Nav2 goal | Owner assignment ATH-105 |
+| D-27 | STOP pauses a mission instead of cancelling it; manual driving and a second controller are refused while it runs; replacing needs an explicit flag | One controller at a time, nothing restarts by itself, nothing is lost by a STOP | Proposed in ATH-105, needs owner review |
+| D-28 | Simulator extension raised to `sim-1.1` (additive) for mission messages; v1.0 untouched | Section 10 of INTERFACES: an addition is a minor version | Implementation choice in ATH-105, reversible |
 
 D-17 to D-20 supersede the conflicting parts of the brief: the 30-day sprint (§2, §34, §38), and
 the default use of Docker, Terraform, AWS and monitoring tools (§25 to §27).

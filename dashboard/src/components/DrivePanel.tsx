@@ -46,19 +46,19 @@ function useHoldToDrive(robot: Robot, simSpeed: number) {
   return { start, end, tap: (direction: Direction) => sendCommand(robot.id, "MOVE", { direction, lease_s: lease }) };
 }
 
-export function DrivePanel(props: {
-  robot: Robot; simSpeed: number; disabled: boolean; draft: Point | null; setDraft: (p: Point | null) => void;
-}) {
-  const { robot, draft, setDraft } = props;
+export function DrivePanel(props: { robot: Robot; simSpeed: number; disabled: boolean }) {
+  const { robot } = props;
   const drive = useHoldToDrive(robot, props.simSpeed);
   const off = props.disabled || robot.power !== "on";
+  // The robot refuses manual motion during a running mission; the pads say so before it has to.
+  const running = robot.mission?.state === "RUNNING";
   const [speed, setSpeed] = useState<number | null>(null); // null: show the robot's own value
   const reported = robot.target_speed_mps ?? 0.5;
 
   useEffect(() => setSpeed(null), [robot.id, reported]);
 
   const pad = (direction: Direction, label: string, arrow: string) => (
-    <button className={`pad ${direction}`} disabled={off} aria-label={label} title={`${label}. Hold to keep moving.`}
+    <button className={`pad ${direction}`} disabled={off || running} aria-label={label} title={`${label}. Hold to keep moving.`}
       onPointerDown={(e: PointerEvent<HTMLButtonElement>) => {
         if (e.button !== 0) return;
         e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -88,23 +88,21 @@ export function DrivePanel(props: {
           onPointerUp={commit} onKeyUp={commit} />
       </label>
 
-      <form className="goto" onSubmit={(e) => {
-        e.preventDefault();
-        if (draft) sendCommand(robot.id, "GO_TO", draft).then((c) => { if (c && c.status !== "rejected") setDraft(null); });
-      }}>
-        <NumberField label="Target X" unit="m" step={0.1} value={draft?.x_m ?? null}
-          onChange={(x) => x !== null && setDraft({ x_m: x, y_m: draft?.y_m ?? 0 })} />
-        <NumberField label="Target Y" unit="m" step={0.1} value={draft?.y_m ?? null}
-          onChange={(y) => y !== null && setDraft({ x_m: draft?.x_m ?? 0, y_m: y })} />
-        <button className="primary" disabled={off || !draft}>Go to target</button>
-        {draft && <button type="button" onClick={() => setDraft(null)}>Clear</button>}
-      </form>
+      {running && (
+        <p className="callout" data-testid="mission-lock">
+          A waypoint mission is driving {robot.name}. Pause it to take manual control; STOP always works.{" "}
+          <button type="button" disabled={off}
+            onClick={() => sendCommand(robot.id, "MISSION_PAUSE", { plan_id: robot.mission!.plan_id })}>
+            Pause mission
+          </button>
+        </p>
+      )}
 
       <p className="progress" data-testid="progress">
         <Status tone={robot.movement && robot.movement !== "stationary" ? "info" : "idle"}>
           {robot.movement ? MOVEMENT[robot.movement] : "No data"}
         </Status>
-        {robot.target && <span>({robot.target.x_m}, {robot.target.y_m}) m, <b>{num(robot.remaining_m)} m</b> left</span>}
+        {robot.target && robot.movement !== "mission" && <span>({robot.target.x_m}, {robot.target.y_m}) m, <b>{num(robot.remaining_m)} m</b> left</span>}
       </p>
 
       <button className="power" disabled={props.disabled || robot.power === "unknown"}
@@ -112,5 +110,25 @@ export function DrivePanel(props: {
         {robot.power === "on" ? `Switch ${robot.name} off` : `Switch ${robot.name} on`}
       </button>
     </div>
+  );
+}
+
+/** Single Go To: one target, sent only when the operator presses the button. */
+export function GoToForm(props: { robot: Robot; disabled: boolean; draft: Point | null; setDraft: (p: Point | null) => void }) {
+  const { robot, draft, setDraft } = props;
+  const off = props.disabled || robot.power !== "on";
+  return (
+    <form className="goto" onSubmit={(e) => {
+      e.preventDefault();
+      if (draft) sendCommand(robot.id, "GO_TO", draft).then((c) => { if (c && c.status !== "rejected") setDraft(null); });
+    }}>
+      <NumberField label="Target X" unit="m" step={0.1} value={draft?.x_m ?? null}
+        onChange={(x) => x !== null && setDraft({ x_m: x, y_m: draft?.y_m ?? 0 })} />
+      <NumberField label="Target Y" unit="m" step={0.1} value={draft?.y_m ?? null}
+        onChange={(y) => y !== null && setDraft({ x_m: draft?.x_m ?? 0, y_m: y })} />
+      <button className="primary" disabled={off || !draft}>Go to target</button>
+      {draft && <button type="button" onClick={() => setDraft(null)}>Clear</button>}
+    </form>
+
   );
 }

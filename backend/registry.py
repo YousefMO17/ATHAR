@@ -108,6 +108,7 @@ class RobotRecord:
             "target": status.get("target"),
             "remaining_m": status.get("remaining_m"),
             "target_speed_mps": status.get("target_speed_mps"),
+            "mission": (self.payload("sim.mission") or {}).get("mission"),
             "max_speed_mps": setup.max_speed_mps,
             "overrides": runtime.info.get("overrides", {}),
             "seq": self.last_seq.get(f"{self.robot_id}.telemetry.pose"),

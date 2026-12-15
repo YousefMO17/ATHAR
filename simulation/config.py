@@ -53,7 +53,7 @@ class ScriptStep(Strict):
 
     at_s: float = Field(ge=0)
     robot: RobotId
-    command: Literal["MOVE", "SET_SPEED", "GO_TO", "STOP", "POWER_ON", "POWER_OFF"]
+    command: Literal["MOVE", "SET_SPEED", "GO_TO", "STOP", "POWER_ON", "POWER_OFF", "MISSION_START"]
     params: dict = {}
 
 
