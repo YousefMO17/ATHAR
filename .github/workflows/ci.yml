@@ -49,6 +49,19 @@ jobs:
           sudo apt-get install -y mosquitto mosquitto-clients
           sudo systemctl stop mosquitto || true
           test -x /usr/sbin/mosquitto
+      # Ubuntu 26.04 confines /usr/sbin/mosquitto with an AppArmor profile that may only read its
+      # usual folders. AppArmor stays on; one local rule lets it READ the test brokers' files only.
+      - name: Let the Mosquitto AppArmor profile read the test folder (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          profile=$(sudo grep -l -E "^[[:space:]]*profile mosquitto([[:space:]]|$)" /etc/apparmor.d/* 2>/dev/null | head -n 1 || true)
+          if [ -n "$profile" ]; then
+            echo "${{ runner.temp }}/pytest/** r," | sudo tee /etc/apparmor.d/local/mosquitto
+            sudo apparmor_parser -r "$profile"
+            grep -n "local/mosquitto" "$profile" || echo "warning: $profile does not include local/mosquitto"
+          else
+            echo "no mosquitto AppArmor profile on this runner"
+          fi
       # The official installer, pinned by SHA-256: mosquitto.org publishes no checksum or signature
       # for it, so the hash recorded when the owner's copy was installed is the reference.
       - name: Install Mosquitto (Windows)

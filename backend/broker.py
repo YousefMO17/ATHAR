@@ -177,6 +177,9 @@ class BrokerManager:
             if self.process.poll() is not None:
                 self.state = "failed"
                 self.detail = f"mosquitto exited with code {self.process.returncode}: {self._log_tail()}"
+                if "Unable to open config file" in self.detail and Path("/sys/module/apparmor").exists():
+                    self.detail += (" On Ubuntu, AppArmor's mosquitto profile may block files outside"
+                                    " /etc/mosquitto; see docs/MQTT.md section 12.")
                 self.process = None
                 return False
             if port_open(self.port):

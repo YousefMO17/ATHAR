@@ -225,6 +225,11 @@ missing broker fails the run instead of skipping.
 - Everything runs on one computer over loopback. Results say nothing yet about Wi-Fi loss,
   distance or interference.
 - No TLS (section 3).
+- On Ubuntu 26.04, `/usr/sbin/mosquitto` runs under an AppArmor profile that does not let it read
+  ATHAR's `data/broker/` folder, so ATHAR's broker cannot start from the packaged binary there. CI
+  adds one read-only local rule for its test folder (`/etc/apparmor.d/local/mosquitto`); AppArmor
+  stays on. A Linux PC or robot would need the same kind of narrow rule, or the config under
+  `/etc/mosquitto`. That is a system change for the owner to approve, not made by ATHAR.
 - The robot-side Communication Lab answers come from simulated sensors.
 - Telemetry sent while disconnected is lost, not buffered.
 - MQTT experiments are not exactly repeatable (section 7).
