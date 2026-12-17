@@ -62,6 +62,14 @@ jobs:
           Start-Process $file -ArgumentList "/S" -Wait
           if (-not (Test-Path "C:\Program Files\mosquitto\mosquitto.exe")) { throw "Mosquitto was not installed" }
       # Includes the browser tests: both runner images ship with Google Chrome.
-      - run: python -m pytest -v
+      # Temporary files under the runner's work folder rather than /tmp.
+      - run: python -m pytest -v --basetemp="${{ runner.temp }}/pytest"
         env:
           ATHAR_REQUIRE_MOSQUITTO: "1"
+      # If the broker could not start on Ubuntu, show whether AppArmor refused it (read-only checks).
+      - name: Broker diagnostics (Ubuntu, on failure)
+        if: failure() && runner.os == 'Linux'
+        run: |
+          sudo aa-status 2>/dev/null | grep -i mosquitto || echo "no AppArmor profile mentions mosquitto"
+          sudo dmesg 2>/dev/null | grep -i -E "apparmor.*(denied|mosquitto)" | tail -n 20 || true
+          ls -l /etc/apparmor.d | grep -i mosquitto || true
