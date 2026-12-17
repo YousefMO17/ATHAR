@@ -85,6 +85,13 @@ def until(condition, timeout_s=20):
     return value
 
 
+def settled_pose(page, robot_id):
+    """The reported pose if it is unchanged 0.4 s later, else None."""
+    first = robot(page, robot_id)["pose"]
+    time.sleep(0.4)
+    return first if robot(page, robot_id)["pose"] == first else None
+
+
 def open_page(page, name):
     page.get_by_role("navigation").get_by_role("link", name=name, exact=True).click()
     page.get_by_role("heading", name=name, level=1).wait_for()
@@ -216,7 +223,9 @@ def test_waypoint_missions_from_the_map(page):
     until(lambda: robot(page, "R01")["mission"]["progress"]["reached"] >= 1)
     page.get_by_role("button", name="Pause mission").last.click()
     until(lambda: robot(page, "R01")["mission"]["state"] == "PAUSED")
-    held = robot(page, "R01")["pose"]
+    # The PAUSED report can arrive just before the pose of the tick in which Jaafar stopped (separate
+    # MQTT messages): take the pose once it has settled, then it must not change.
+    held = until(lambda: settled_pose(page, "R01"), timeout_s=5)
     sfaroot = robot(page, "R02")["distance_m"]
     time.sleep(1)
     assert robot(page, "R01")["pose"] == held
@@ -494,8 +503,13 @@ def test_layout_has_no_horizontal_overflow(page):
             if wide != [0, 0]:  # name what sticks out, so a failure on another OS can be fixed
                 culprits = page.evaluate("""() => { const m = document.querySelector('main');
                     const edge = m.getBoundingClientRect().left + m.clientWidth;
+                    // past main's content box (its right padding counts as overflow too), or text
+                    // spilling out of its own box, which no element rectangle shows
+                    const inner = edge - parseFloat(getComputedStyle(m).paddingRight);
                     const out = [...document.querySelectorAll('main *, .topbar *')]
-                        .filter(e => e.getBoundingClientRect().right > edge + 1);
+                        .filter(e => e.getBoundingClientRect().right > inner + 1
+                                     || (e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1
+                                         && getComputedStyle(e).overflowX === 'visible'));
                     return out.filter(e => !out.includes(e.parentElement)).slice(0, 6).map(e =>
                         `${e.tagName}.${e.className.baseVal ?? e.className} +${Math.round(e.getBoundingClientRect().right - edge)}px`
                         + ` "${(e.textContent || '').slice(0, 40)}"`); }""")

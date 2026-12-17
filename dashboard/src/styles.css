@@ -452,7 +452,7 @@ ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .flow .leg { marker-end: url(#arrow); }
 .flow .leg.request { stroke-width: 3; }
 .flow .leg.answer { stroke-width: 1.4; }
-.assignment-status dd, .assign-side dd { overflow-wrap: anywhere; min-width: 0; }
+.assignment-status dd, .assign-side dd { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 
 /* Scout operations (ATH-401) */
 .scout-ops .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
