@@ -87,7 +87,7 @@ nav summary { padding: 6px 14px; color: var(--muted); cursor: pointer; }
 .health { text-decoration: none; }
 .stop-all { background: var(--stop); border-color: #ff7a80; color: #fff; font-size: 16px; font-weight: 700; padding: 6px 18px; min-height: 42px; }
 .stop-all:hover:not(:disabled) { background: #ea3b44; }
-main { overflow: auto; padding: 14px 16px 24px; }
+main { overflow: auto; scrollbar-gutter: stable; padding: 14px 16px 24px; }
 
 .banner { border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; border: 1px solid; }
 .banner.bad { background: #35151a; border-color: #8c3238; }

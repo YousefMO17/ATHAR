@@ -344,14 +344,15 @@ def test_communication_lab_and_broker_over_real_mqtt(page):
     assignment_map = page.locator(".assign-map")
     assignment_map.scroll_into_view_if_needed()
     page.locator(".assign-map").get_by_role("button", name="Reset view").click()
-    box = page.locator(".assign-map [data-testid=map-area]").bounding_box()
     targets = [(scout["x_m"] + 1.0, scout["y_m"]), (scout["x_m"] + 1.0, scout["y_m"] + 1.0), (scout["x_m"], scout["y_m"] + 1.0)]
     targets = [(max(-area["width_m"] / 2 + 0.5, min(area["width_m"] / 2 - 0.5, x)),
                 max(-area["height_m"] / 2 + 0.5, min(area["height_m"] / 2 - 0.5, y))) for x, y in targets]
-    for x, y in targets:
-        click_world(page, box, area, x, y)
     rows = page.get_by_test_id("assign-draft").locator("tbody tr")
-    until(lambda: rows.count() == 3)
+    for i, (x, y) in enumerate(targets):
+        # The page keeps updating with live data: measure the map where it is now, then click.
+        box = page.locator(".assign-map [data-testid=map-area]").bounding_box()
+        click_world(page, box, area, x, y)
+        until(lambda: rows.count() == i + 1, timeout_s=5)
     page.get_by_role("button", name="Move S3 earlier").click()
     order = [rows.nth(i).locator("td").nth(1).inner_text() for i in range(3)]
     assert order == ["S1", "S3", "S2"]
