@@ -63,7 +63,8 @@ beforeEach(() => {
   Element.prototype.setPointerCapture = () => {}; // jsdom only accepts real pointers
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
-    requests.push({ method: init.method!, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    // the periodic version check is not an operator request
+    if (path !== "/api/health") requests.push({ method: init.method!, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
     const [status, body] = answer(path);
     return new Response(JSON.stringify(body), { status });
   });
@@ -241,6 +242,29 @@ test("a running mission is shown from the robot's report and edits need an expli
   fireEvent.click(screen.getByRole("button", { name: "Confirm skip" }));
   await waitFor(() => expect(requests[1].body).toEqual({ robot_id: "R01", name: "MISSION_SKIP",
     params: { plan_id: "p-1", waypoint_id: "J2" } }));
+});
+
+test("the Communication Lab still draws when Core is older and sends no trace or history", async () => {
+  answer = (path) => path === "/api/health" ? [200, { app: "athar" }] : [200, {}];
+  const old = network({ lab: [{ request_id: "a", from: "R01", to: "R02", kind: "ping", outcome: "timeout", rtt_ms: null,
+    detail: "no answer", sent_at: "2026-01-01T00:00:00Z" } as never] });
+  delete (old as Partial<State["network"]>).history;
+  show("comm-lab", undefined, { network: old });
+  expect(screen.queryByTestId("page-error")).toBeNull();
+  expect(screen.getByText("Mission history")).toBeTruthy();
+  fireEvent.click(screen.getAllByText("ping")[0]);
+  // a Core without a code fingerprint predates it, so the operator is told to restart
+  expect(await screen.findByTestId("stale-code")).toBeTruthy();
+});
+
+test("a page that fails to draw shows why and leaves STOP ALL usable", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const broken = network();
+  (broken as { lab: unknown }).lab = [null];
+  show("comm-lab", undefined, { network: broken });
+  expect(screen.getByTestId("page-error").textContent).toContain("Stop-ATHAR.bat");
+  expect(screen.getByRole("button", { name: "STOP ALL" })).toBeTruthy();
+  vi.restoreAllMocks();
 });
 
 test("the Communication Lab sends a real request and shows only measured times", async () => {

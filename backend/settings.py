@@ -77,6 +77,26 @@ class PreferenceStore:
         write_json(self._path, preferences.model_dump())
 
 
+CODE_FOLDERS = ("backend", "communication", "robotics", "simulation", "ai_interfaces", "mapping")
+
+
+def code_fingerprint(dashboard_dir: Path | None = None) -> str:
+    """A short hash of the Python code and the built dashboard as they are on disk now.
+
+    ATHAR records it when it starts; comparing it again later tells whether the running instance
+    is older than the files (for example after a rebuild or a branch switch)."""
+    import hashlib
+    digest = hashlib.sha256()
+    files = sorted(f for folder in CODE_FOLDERS for f in (ROOT / folder).rglob("*.py"))
+    index = (dashboard_dir or ROOT / "dashboard" / "dist") / "index.html"
+    for path in [*files, index]:
+        try:
+            digest.update(path.relative_to(ROOT).as_posix().encode() + b"\0" + path.read_bytes())
+        except OSError:
+            digest.update(b"missing:" + path.name.encode())
+    return digest.hexdigest()[:12]
+
+
 def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")

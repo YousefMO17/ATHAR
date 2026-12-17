@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field, field_validator
 
 from backend.core import Core, Refused
-from backend.settings import VERSION, Deployment, Preferences
+from backend.settings import VERSION, Deployment, Preferences, code_fingerprint
 from robotics.agent import finite
 from simulation.config import Overrides, RobotId, SimConfig, Strict
 
@@ -167,10 +167,14 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
         return JSONResponse({"detail": f"not found: {error.args[0]}"}, 404)
 
     # ---- health and live state --------------------------------------------
+    started_code = code_fingerprint(deployment.dashboard_dir)
+
     @app.get("/api/health")
     def health():
+        on_disk = code_fingerprint(deployment.dashboard_dir)
         return {"app": "athar", "instance_id": core.instance_id, "pid": os.getpid(),
                 "version": VERSION, "ready": core.ready,
+                "code": {"running": started_code, "on_disk": on_disk, "stale": on_disk != started_code},
                 "runtimes": {r.robot_id: r.status for r in core.supervisor.runtimes.values()},
                 "transport": core.transport_name,
                 "broker": (core.network.broker.info() if core.network else core.broker_failure)}

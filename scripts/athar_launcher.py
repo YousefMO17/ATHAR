@@ -82,6 +82,9 @@ def start(open_browser: bool) -> None:
     health = running_instance(base)
     if health:
         say("ATHAR is already running.")
+        if (health.get("code") or {}).get("stale", "code" not in health):
+            say("Warning: the running ATHAR is older than the code on disk (it was started before the last"
+                " update or build). Pages may not work. Run Stop-ATHAR.bat, then Start-ATHAR.bat, to load it.")
         process = None
     else:
         say("Starting ATHAR Core and both virtual robots...")

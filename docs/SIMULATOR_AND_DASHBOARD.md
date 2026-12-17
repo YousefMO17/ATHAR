@@ -15,6 +15,14 @@ Setup installs only inside the project folder. If Node.js is missing it adds a p
 `.venv` to build the dashboard. After setup no Internet is needed. Starting twice opens the running
 instance again. Closing the browser tab does not stop ATHAR. Logs are in `data/logs/`.
 
+After a code update or a dashboard rebuild, the instance that is already running is still the old
+code. `/api/health` reports `code.running` (the fingerprint of the Python code and the built
+dashboard when ATHAR started) and `code.on_disk` (now). If they differ, or the instance is too old
+to report them, the launcher and a dashboard banner say to run `Stop-ATHAR.bat` and then
+`Start-ATHAR.bat`. Nothing restarts by itself, because a restart would end the running experiment.
+A page that fails to draw shows its error in place of the page, and the rest of the command center,
+STOP ALL included, keeps working.
+
 ## 2. Architecture
 
 ```mermaid

@@ -76,7 +76,7 @@ export function ScoutAssignment(props: {
     const sent = await post<{ plan_id: string }>("/network/assign", { waypoints: toParams(points) });
     if (sent) { if (mode === "map") setDraft([]); setChosen(null); }
   };
-  const record = state.network.history.find((r) => r.coordinator === "R01") ?? null;
+  const record = (state.network.history ?? []).find((r) => r.coordinator === "R01") ?? null;
   const length = routeLength(scout.pose, points);
   const ready = props.connected && points.length > 0 && !error;
 

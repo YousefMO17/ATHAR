@@ -27,7 +27,10 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 Mapping architecture and location (O-01), hardware configuration (O-02, O-03, O-04, O-07, O-09),
 AI-team outputs (O-05), competition rules (O-06), subsystem owners (O-12), motion commands in the contract (O-15).
 Owner review: D-27, D-30 (link loss pauses a mission), D-31 (what Jaafar may command Sfaroot).
-Owner acceptance of the 2026-12-17 fixes is pending.
+Owner acceptance of the 2026-12-17 fixes is pending. Found during acceptance: an ATHAR started
+before the update served the new dashboard, and the Communication Lab went blank. Fixed: pages
+tolerate an older Core, a failing page shows its error instead of blanking the app, and the
+launcher and dashboard warn when the running code is older than the files (Software verified).
 
 ## Handoff
 - Start with `docs/SIMULATOR_AND_DASHBOARD.md`. All later work extends this one application (D-21).

@@ -97,7 +97,7 @@ export function Communication({ state, samples, connected }: PageProps) {
                 <td><Status tone={OUTCOME[e.outcome][0]}>{OUTCOME[e.outcome][1]}</Status></td>
                 <td>{e.rtt_ms === null ? "—" : `${num(e.rtt_ms, 1)} ms`}</td>
                 <td className="mono">{e.data ? JSON.stringify(e.data)
-                  : e.stopped_at ? `${e.detail}; stopped: ${STOPPED[e.stopped_at]}`
+                  : e.stopped_at ? `${e.detail}; stopped: ${STOPPED[e.stopped_at] ?? e.stopped_at}`
                   : e.detail || (e.from !== "GS" && e.outcome === "answered" ? `answer kept by ${e.from}` : "")}</td>
               </tr>,
               shown?.request_id === e.request_id ? (
@@ -121,7 +121,7 @@ export function Communication({ state, samples, connected }: PageProps) {
       </Panel>
 
       <ScoutAssignment state={state} samples={samples} connected={ready} links={linkStates(state)} />
-      <MissionHistory history={net.history} />
+      <MissionHistory history={net.history ?? []} />
     </div>
   );
 }
@@ -129,7 +129,7 @@ export function Communication({ state, samples, connected }: PageProps) {
 function Trace({ entry }: { entry: LabEntry }) {
   return (
     <ol className="trace" data-testid="lab-trace">
-      {entry.trace.map((step, i) => (
+      {(entry.trace ?? []).map((step, i) => (
         <li key={i} className={`stage ${step.stage}`} data-stage={step.stage}>
           <b>{STAGE[step.stage]}</b> <span className="mono">+{num(step.ms, 1)} ms</span>
           {step.detail && <span className="note"> {step.detail}</span>}
@@ -150,7 +150,7 @@ type Leg = "out" | "in" | "back" | "home";
 
 /** The selected request's path, drawn from its trace only. Nothing moves unless a message was seen. */
 function Flow({ entry }: { entry: LabEntry | null }) {
-  const seen = new Set(entry?.trace.map((s) => s.stage) ?? []);
+  const seen = new Set((entry?.trace ?? []).map((s) => s.stage));
   const answered = seen.has("destination_answered") || seen.has("destination_refused");
   const legs: Record<Leg, boolean> = {
     out: seen.has("published") && (seen.has("seen_on_broker") || answered || entry?.from === "GS"),
@@ -190,7 +190,7 @@ function Flow({ entry }: { entry: LabEntry | null }) {
           <text className="flow-key" x={8} y={16}>thick arrows: request · thin arrows: answer</text>
           <text className="flow-caption" x={300} y={244} textAnchor="middle">
             {entry.kind} {entry.from} → {entry.to}: {OUTCOME[entry.outcome][1]}
-            {entry.stopped_at ? `, stopped: ${STOPPED[entry.stopped_at].split(",")[0]}` : ""}
+            {entry.stopped_at ? `, stopped: ${(STOPPED[entry.stopped_at] ?? entry.stopped_at).split(",")[0]}` : ""}
           </text>
         </svg>
       )}
