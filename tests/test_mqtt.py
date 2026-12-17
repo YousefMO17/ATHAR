@@ -413,3 +413,90 @@ def test_throughput_is_measured_per_robot(mqtt_core):
 def test_fault_testing_needs_mqtt(core):
     with pytest.raises(Refused):
         core.set_faults("R01", {"delay_ms": 10})
+
+
+# ---- owner acceptance fixes: robot-to-robot Communication Lab --------------------------------
+def test_repeated_peer_requests_are_all_answered_in_both_directions(mqtt_core):
+    """Owner report: R01→R02 and R02→R01 requests showed timeouts although the robots answered.
+    One request at a time, as an operator clicks, in every authorised direction and kind."""
+    asked = []
+    for _ in range(10):
+        for source, to, kind in (("R01", "R02", "ping"), ("R02", "R01", "ping"), ("R01", "R02", "battery"),
+                                 ("R02", "R01", "battery"), ("R01", "R02", "status"), ("R02", "R01", "notify")):
+            entry = mqtt_core.lab_request(source, to, kind, "hello" if kind == "notify" else "")
+            wait(lambda: mqtt_core.lab[entry["request_id"]]["outcome"] != "pending", mqtt_core)
+            asked.append(mqtt_core.lab[entry["request_id"]])
+    failed = [e for e in asked if e["outcome"] != "answered"]
+    assert not failed, f"{len(failed)} of {len(asked)} not answered: {failed[:3]}"
+    assert all(e["rtt_ms"] > 0 for e in asked)
+
+
+def test_peer_requests_are_answered_after_fault_testing_lost_messages(mqtt_core):
+    """The owner's exact sequence: fault testing dropped some of R01's messages, faults were cleared,
+    then Lab requests R01→R02 showed timeouts although R02 answered and R01 reported 'answered'."""
+    mqtt_core.set_faults("R01", {"drop_out_pct": 100})
+    for _ in range(3):
+        mqtt_core.lab_request("R01", "R02", "ping")  # lost on purpose by the injector
+    mqtt_core.set_faults("R01", {})
+    asked = []
+    for source, to in (("R01", "R02"), ("R02", "R01")) * 5:
+        entry = mqtt_core.lab_request(source, to, "ping")
+        wait(lambda: mqtt_core.lab[entry["request_id"]]["outcome"] != "pending", mqtt_core, timeout_s=10)
+        asked.append(mqtt_core.lab[entry["request_id"]])
+    assert [e["outcome"] for e in asked] == ["answered"] * len(asked), asked
+
+
+def test_lab_trace_shows_each_observed_stage_and_where_a_request_stopped(mqtt_core):
+    entry = mqtt_core.lab_request("R01", "R02", "ping")
+    wait(lambda: mqtt_core.lab[entry["request_id"]]["outcome"] != "pending", mqtt_core)
+    stages = [s["stage"] for s in mqtt_core.lab[entry["request_id"]]["trace"]]
+    assert stages == ["created", "published", "seen_on_broker", "destination_answered",
+                      "response_received", "completed"], stages
+    answer = [m for m in mqtt_core.messages if m["type"] == "sim.lab.response"
+              and m["message"]["payload"]["request_id"] == entry["request_id"]]
+    assert answer[0]["direction"] == "peer" and answer[0]["destination"] == "R01"  # not "GS"
+    mqtt_core.set_power("R02", False)
+    lost = mqtt_core.lab_request("R01", "R02", "ping")
+    wait(lambda: mqtt_core.lab[lost["request_id"]]["outcome"] != "pending", mqtt_core, timeout_s=10)
+    done = mqtt_core.lab[lost["request_id"]]
+    assert done["outcome"] == "timeout" and done["stopped_at"] == "destination"
+    assert "destination_answered" not in [s["stage"] for s in done["trace"]]  # nothing claimed without evidence
+
+
+# ---- owner acceptance fixes: assignment status and mission history ----------------------------
+MAP_POINTS = [{"waypoint_id": f"S{i + 1}", "x_m": x, "y_m": y}
+              for i, (x, y) in enumerate([(1.0, -1.0), (2.5, -2.0), (1.5, -3.0)])]
+
+
+def test_map_made_assignment_is_visited_in_order_and_reported_to_jaafar_and_gs(mqtt_core):
+    mqtt_core.advance(0.5)
+    sent = mqtt_core.assign_scout(MAP_POINTS)
+    record = mqtt_core.mission_history[sent["plan_id"]]
+    assert record["status"] == "submitted" and record["coordinator"] == "R01" and record["waypoints"] == 3
+    mqtt_core.advance(0.5)
+    wait(lambda: record["ack"] == "accepted", mqtt_core)
+    mqtt_core.advance(40)
+    wait(lambda: record["status"] == "completed", mqtt_core)
+    wait(lambda: (record["coordinator_informed"] or {}).get("code") == "SCOUT_COMPLETED", mqtt_core)
+    mission = mqtt_core.snapshot()["robots"][1]["mission"]
+    reached = [w for w in mission["waypoints"] if w["status"] == "reached"]
+    assert [w["waypoint_id"] for w in sorted(reached, key=lambda w: w["at_s"])] == ["S1", "S2", "S3"]
+    assert record["reached"] == 3 and record["remaining"] == 0 and record["finished_at"]
+    assert mqtt_core.network_view()["history"][0]["plan_id"] == sent["plan_id"]
+
+
+def test_busy_rejection_and_operator_missions_appear_in_history(mqtt_core):
+    mqtt_core.advance(0.5)
+    own = str(uuid.uuid4())
+    mqtt_core.send_command("R02", "MISSION_START", {"plan_id": own, "replace": False,
+                                                    "waypoints": [{"waypoint_id": "S1", "x_m": 5.0, "y_m": -4.0}]})
+    mqtt_core.advance(0.5)
+    wait(lambda: mqtt_core.mission_history[own]["status"] == "running", mqtt_core)
+    assert mqtt_core.mission_history[own]["coordinator"] == "GS"
+    refused = mqtt_core.assign_scout(MAP_POINTS)
+    mqtt_core.advance(0.5)
+    wait(lambda: mqtt_core.mission_history[refused["plan_id"]]["status"] == "rejected", mqtt_core)
+    assert mqtt_core.mission_history[refused["plan_id"]]["reason"]  # the robot's reason, not invented
+    mqtt_core.stop_all()
+    mqtt_core.advance(0.5)
+    wait(lambda: mqtt_core.mission_history[own]["status"] in ("paused", "cancelled"), mqtt_core)

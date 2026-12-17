@@ -138,7 +138,30 @@ Measured on this computer during development (loopback, one sample each, not a b
 | R01→R02 | 14–25 ms |
 | R02→GS | 20–65 ms |
 
-ATH-103 adds repeated measurements and statistics.
+ATH-103 adds repeated measurements and statistics. Section 14 has the repeated robot-to-robot
+measurements made after the owner's acceptance fix.
+
+**Notification** is a request with an answer under `sim-1.2`: the receiver sends a
+`sim.lab.response` whose `data.received` repeats the text, as a receipt. It is not a one-way event,
+so a notification without a receipt is a real failure, not expected behaviour.
+
+**Delivery trace.** Each request carries a `trace` with only the steps ATHAR Core has evidence
+for, listed in protocol order and timed when Core observed them (messages from two robots can reach
+Core in either order):
+
+| Stage | Evidence |
+|---|---|
+| `created` | Core made the request |
+| `published` | The sender's client accepted it for sending (QoS 1) |
+| `seen_on_broker` | A robot's request reached Core's own subscription, so it passed the broker |
+| `destination_answered` / `destination_refused` | Core saw the destination's `sim.lab.response` |
+| `response_received` | The sender reported `answered` (robot) or GS received the answer |
+| `completed`, `refused`, `timeout`, `not_sent`, `validation_error` | Final outcome |
+
+For a timeout, `stopped_at` names the last place evidence ends: `sender`, `request`,
+`destination`, `response` or `result`. The broker's PUBACK to each client is not visible to Core
+and is not shown. A connected client is not treated as a healthy link: the Communication health
+table calls a link Healthy only when recent requests over it were answered.
 
 ## 7. Lockstep and determinism
 
@@ -148,6 +171,11 @@ also hears its peer.
 
 If a message is lost on the network, the robot waits 2 s at most, then continues and counts a
 "late command". It does not stop the experiment.
+
+Core itself does not wait for a robot's messages over MQTT (D-34). Over local IPC, after a control
+request, Core reads until it has every message the robot reports as sent. Over MQTT that count can
+never be reached once a message was lost (QoS 0 telemetry, injected faults) or while one is delayed,
+so Core only reads what has arrived and the network pump delivers the rest.
 
 **Experiments over MQTT are not claimed to be exactly repeatable.** Robot-to-robot messages
 arrive in real time, and their timing depends on the operating system. Use local IPC for the
@@ -231,12 +259,58 @@ missing broker fails the run instead of skipping.
 - Network delay, loss and disconnection injection, and per-link statistics over time: see
   [NETWORK_MONITORING](NETWORK_MONITORING.md) (ATH-103).
 
+## 14. Owner acceptance fix: robot-to-robot Lab requests (2026-12-17)
+
+**Reported.** R01→R02 and R02→R01 Lab requests (ping, battery, notify) showed "no answer within
+6 s" while GS→R02 requests were answered.
+
+**Root cause, found from the running app's own message log.**
+
+1. R02 received every request and answered, and R01 reported `answered` with a measured round
+   trip. The network path was fine.
+2. Messages that fault testing dropped inside a robot's client still count as sent. After the
+   owner's fault experiments, Core's count of the robot's messages could never catch up.
+3. After each control request to a robot, Core waited for that count (up to 1 s) and kept reading.
+   Within that second the whole exchange finished, so the robot's `sim.lab.result` was read
+   before Core had stored the request. The result matched nothing and was dropped. Six seconds
+   later Core's backstop marked the request `timeout`.
+4. GS requests were stored before their answer could arrive, so they worked. Probes R01→R02 hit
+   the same fault: the owner's instance showed 174 probes and 0 answered. The 1 s waits also held
+   the engine, which explains a false 1065 ms average for GS→R02.
+
+**Fix** (`backend/core.py`):
+
+- `lab_request` stores the entry before the request leaves.
+- `_receive_from` does not wait for counted messages over MQTT (D-34).
+
+R02's answers to R01 are now logged as peer traffic to R01, not as traffic to GS.
+
+**Before and after**, same sequence (three of R01's messages lost to fault testing, faults
+cleared, then requests one at a time with faults off; loopback, `scripts/measure_peer_lab.py`):
+
+| Requests | Before the fix | After the fix |
+|---|---|---|
+| R01→R02 ping, battery, status | 0 of 30 answered | 75 of 75 answered, median 28.5–29.5 ms |
+| R02→R01 ping, battery | 20 of 20 answered (only R01 had lost messages) | 50 of 50 answered |
+| R02→R01 notify | — | 25 of 25 answered |
+| GS→R01, GS→R02 ping | — | 50 of 50 answered |
+| 20 concurrent requests, different IDs | — | 20 of 20 answered |
+| R01→R02 while Sfaroot runs a mission | — | 25 of 25 answered |
+
+Round trips after the fix were 11–60 ms (one run, not a benchmark). Regression tests in
+`tests/test_mqtt.py` reproduce the owner's sequence and fail on the old code.
+
 ## 13. Screens
 
 Real screenshots from the browser test, at 1366 × 768:
 
-- `docs/screenshots/communication-lab.png` shows two answered requests, their measured round
-  trips, and Sfaroot running the mission Jaafar assigned.
+- `communication-lab.png` and `comm-r01-to-r02-ping.png`: Jaafar→Sfaroot ping answered, with its flow and
+  link health; `comm-r02-to-r01.png`: the reverse direction (battery request).
+- `map-assignment-draft.png`: three destinations clicked on the map, reordered and numbered;
+  `sfaroot-executing-assignment.png`: Sfaroot running it, ACK accepted; `assignment-completed.png`:
+  completed, Jaafar informed (`SCOUT_COMPLETED`).
+- `communication-diagnostics.png`: link health and a request's delivery trace;
+  `mission-control-map.png`: the redesigned shared map.
 - `docs/screenshots/mqtt-broker.png` shows the broker, the three clients and the `$SYS`
   statistics.
 

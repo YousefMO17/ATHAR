@@ -1,4 +1,5 @@
 import type { RobotId, State } from "./types";
+import type { LinkState } from "./components/MissionMap";
 
 export const COLOR: Record<RobotId, string> = { R01: "#3f7cf0", R02: "#17ab9a" };
 export const NAME: Record<RobotId, string> = { R01: "Jaafar", R02: "Sfaroot" };
@@ -55,4 +56,15 @@ export function problems(state: State | null, connected: boolean): string[] {
     found.push(`Simulation scheduler ${state.diagnostics.scheduler}`);
   }
   return found;
+}
+
+/** Each robot's MQTT link as the dashboard knows it. Undefined over local IPC, where there is no link. */
+export function linkStates(state: State): Partial<Record<RobotId, LinkState>> {
+  if (state.network.active !== "mqtt") return {};
+  const result: Partial<Record<RobotId, LinkState>> = {};
+  for (const robot of state.robots) {
+    const client = state.network.clients.find((c) => c.identity === robot.id);
+    result[robot.id] = robot.power === "off" ? "off" : client?.connected === true ? "ok" : client?.connected === false ? "lost" : "unknown";
+  }
+  return result;
 }

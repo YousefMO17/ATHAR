@@ -1,6 +1,6 @@
 # Project Status
 
-**Updated:** 2026-12-15 · ATH-105 in review (pull request 6) · ATH-201 in review (pull request 7) · **ATH-103 implemented, in review**
+**Updated:** 2026-12-17 · ATH-105 in review (pull request 6) · ATH-201 in review (pull request 7) · ATH-103 in review (pull request 8) · **owner acceptance fixes added to pull request 8**
 Mode of work: software first, task by task, assigned by the owner (D-17 to D-20).
 
 | Area | Status | Evidence |
@@ -17,6 +17,7 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 | Hybrid and Hardware modes | Not implemented, refused by the API | `docs/SIMULATOR_AND_DASHBOARD.md` section 8 |
 | MQTT with ATHAR's own Mosquitto, one client per identity, Communication Lab, broker page, Jaafar→Sfaroot assignment, link-loss pause (ATH-201) | Software verified against a real broker on one computer (loopback); not tested on Wi-Fi or hardware | `tests/test_mqtt.py`, e2e `test_communication_lab_and_broker_over_real_mqtt`; `docs/MQTT.md` |
 | Network monitoring (probes, RTT statistics, throughput) and fault testing inside the robot clients (ATH-103) | Software verified on one computer (loopback); faults are application-level, not IP loss | `tests/test_mqtt.py` (ATH-103 part), e2e `test_network_monitoring_and_fault_testing`, `scripts/measure_network.py`; `docs/NETWORK_MONITORING.md` |
+| Owner acceptance fixes (2026-12-17, no new task ID): robot-to-robot Lab results lost by Core (MQTT section 14), delivery trace, map-based Jaafar→Sfaroot assignment with manual mode kept, shared map (layers, follow, fullscreen, scale, frame), communication flow and health, mission history | Software verified against a real broker on one computer (loopback); before/after measured | `tests/test_mqtt.py` (acceptance part), e2e `test_communication_lab_and_broker_over_real_mqtt`, `test_shared_map_controls`, `scripts/measure_peer_lab.py`; D-34, D-35 |
 | Offline buffering, sync, lifecycle | Not started | — |
 | Firmware, ROS 2, SLAM | Not started | — |
 | Docker, AWS, Terraform, monitoring tools | Optional, not planned | D-19 |
@@ -26,6 +27,7 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 Mapping architecture and location (O-01), hardware configuration (O-02, O-03, O-04, O-07, O-09),
 AI-team outputs (O-05), competition rules (O-06), subsystem owners (O-12), motion commands in the contract (O-15).
 Owner review: D-27, D-30 (link loss pauses a mission), D-31 (what Jaafar may command Sfaroot).
+Owner acceptance of the 2026-12-17 fixes is pending.
 
 ## Handoff
 - Start with `docs/SIMULATOR_AND_DASHBOARD.md`. All later work extends this one application (D-21).

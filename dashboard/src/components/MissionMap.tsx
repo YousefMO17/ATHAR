@@ -7,7 +7,34 @@ import {
 
 interface View { x: number; y: number; scale: number } // centre in metres, pixels per metre
 
+/** Where map data comes from. Today only the simulator; a ROS 2 source would fill the same fields
+ *  from /map and /tf (frame, origin, resolution) and add occupancy and sensor layers. */
+export interface MapFrame {
+  frame_id: string; source: "simulated" | "ros2"; origin: Point; resolution_m: number | null;
+}
+export const SIM_FRAME: MapFrame = { frame_id: "sim_world", source: "simulated", origin: { x_m: 0, y_m: 0 }, resolution_m: null };
+
+export type LinkState = "ok" | "lost" | "off" | "unknown";
+
+const LAYERS = {
+  robots: "Robot positions", headings: "Robot headings", labels: "Robot labels", trails: "Travelled paths",
+  routes: "Planned routes", waypoints: "Waypoints", targets: "Active targets", boundary: "Operating area",
+  grid: "Coordinate grid", links: "Communication state",
+} as const;
+export type Layer = keyof typeof LAYERS;
+/** Layers that need data ATHAR does not have yet. They stay switched off and say why. */
+const FUTURE_LAYERS = [
+  "Occupancy grid (SLAM)", "LiDAR scan", "Obstacles", "Explored and unknown areas", "Frontier targets",
+  "Possible victim evidence", "Semantic labels", "Radio coverage",
+];
+const ALL_ON = Object.fromEntries(Object.keys(LAYERS).map((k) => [k, true])) as Record<Layer, boolean>;
+const STORED = "athar.map.layers";
+function storedLayers(): Record<Layer, boolean> {
+  try { return { ...ALL_ON, ...JSON.parse(localStorage.getItem(STORED) ?? "{}") }; } catch { return ALL_ON; }
+}
+
 const GRID_STEPS = [0.5, 1, 2, 5, 10, 20, 50, 100];
+const SCALE_STEPS = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100];
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 function fit(points: Point[], width: number, height: number, margin: number): View {
@@ -19,6 +46,8 @@ function fit(points: Point[], width: number, height: number, margin: number): Vi
   };
 }
 
+/** The one map of the dashboard: Overview, Mission Control and the Communication Lab all use it.
+ *  It only draws what robots report and what the operator plans; it never moves a robot. */
 export function MissionMap(props: {
   robots: Robot[]; samples: Record<RobotId, Sample[]>; area: Simulation["area"];
   selected?: RobotId; draft?: Point | null;
@@ -26,25 +55,41 @@ export function MissionMap(props: {
   /** Waypoints being planned: a new route ("draft") or new pending order for a live mission ("edit"). */
   plan?: { robot: RobotId; kind: "draft" | "edit"; points: PlannedWaypoint[] } | null;
   selectedWaypoint?: string | null; onSelectWaypoint?: (id: string) => void;
+  links?: Partial<Record<RobotId, LinkState>>; frame?: MapFrame; compact?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
   const [size, setSize] = useState({ w: 800, h: 480 });
   const [manual, setManual] = useState<View | null>(null);
   const [cursor, setCursor] = useState<Point | null>(null);
+  const [follow, setFollow] = useState<RobotId | null>(null);
+  const [layers, setLayers] = useState(storedLayers);
+  const [menu, setMenu] = useState(false);
+  const [full, setFull] = useState(false);
+  const frame = props.frame ?? SIM_FRAME;
   const { width_m, height_m } = props.area;
   const corners = [{ x_m: -width_m / 2, y_m: -height_m / 2 }, { x_m: width_m / 2, y_m: height_m / 2 }];
   const home = fit(corners, size.w, size.h, 1.6);
-  const view = manual ?? home;
+  const followed = follow ? props.robots.find((r) => r.id === follow)?.pose : null;
+  const base = manual ?? home;
+  const view = followed ? { ...base, x: followed.x_m, y: followed.y_m } : base;
   const latest = useRef(view);
   latest.current = view;
+  const on = (layer: Layer) => layers[layer];
+  const toggle = (layer: Layer) => setLayers((all) => {
+    const next = { ...all, [layer]: !all[layer] };
+    localStorage.setItem(STORED, JSON.stringify(next));
+    return next;
+  });
 
   useEffect(() => {
     const element = box.current!;
     const resize = new ResizeObserver(([entry]) =>
       setSize({ w: entry.contentRect.width, h: entry.contentRect.height }));
     resize.observe(element);
-    return () => resize.disconnect();
+    const screen = () => setFull(document.fullscreenElement === element);
+    document.addEventListener("fullscreenchange", screen);
+    return () => { resize.disconnect(); document.removeEventListener("fullscreenchange", screen); };
   }, []);
 
   const toScreen = (p: Point): [number, number] =>
@@ -61,22 +106,22 @@ export function MissionMap(props: {
   const zoom = (factor: number, at?: { x: number; y: number }) => {
     const v = latest.current;
     const scale = clamp(v.scale * factor, 2, 200);
-    if (!at) return setManual({ ...v, scale });
+    if (!at || follow) return setManual({ ...v, scale });
     const p = toWorld(at.x, at.y, v); // keep the point under the cursor fixed
     setManual({ scale, x: p.x_m - ((p.x_m - v.x) * v.scale) / scale, y: p.y_m - ((p.y_m - v.y) * v.scale) / scale });
   };
 
   useEffect(() => {
-    if (!props.onPick) return;
     const element = box.current!;
     const wheel = (e: WheelEvent) => {
+      if (props.compact && !e.ctrlKey) return; // small maps keep page scrolling; Ctrl + wheel zooms
       e.preventDefault();
       zoom(Math.exp(-e.deltaY * 0.0015), { x: e.clientX, y: e.clientY });
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Boolean(props.onPick)]);
+  }, [props.compact, follow]);
 
   const grid = useMemo(() => {
     const step = GRID_STEPS.find((s) => s * view.scale >= 36) ?? 100;
@@ -87,6 +132,7 @@ export function MissionMap(props: {
     };
     return { step, xs: lines(view.x, size.w), ys: lines(view.y, size.h) };
   }, [view.x, view.y, view.scale, size.w, size.h]);
+  const bar = SCALE_STEPS.find((s) => s * view.scale >= 60) ?? 100;
 
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -100,6 +146,7 @@ export function MissionMap(props: {
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 5) return;
     d.moved = true;
+    setFollow(null); // dragging the map ends follow mode
     setManual({ ...d.view, x: d.view.x - dx / d.view.scale, y: d.view.y + dy / d.view.scale });
   };
   const up = (e: PointerEvent) => {
@@ -110,34 +157,46 @@ export function MissionMap(props: {
     props.onPick({ x_m: Math.round(p.x_m * 100) / 100, y_m: Math.round(p.y_m * 100) / 100 });
   };
 
+  const fitTo = (points: Point[]) => { if (points.length) { setFollow(null); setManual(fit(points, size.w, size.h, 3)); } };
+  const missionPoints = (): Point[] => {
+    const robot = props.robots.find((r) => r.id === (props.plan?.robot ?? props.selected));
+    return [...(props.plan?.points ?? []), ...(robot?.mission?.waypoints ?? []), ...(robot?.pose ? [robot.pose] : [])];
+  };
+
   const [ax, ay] = toScreen({ x_m: -width_m / 2, y_m: height_m / 2 });
   const interactive = Boolean(props.onPick);
-  const label = (v: number) => (grid.step < 1 ? v.toFixed(1) : v.toFixed(0)).replace("-0", "0");
+  // "-0.0" becomes "0"; "-0.5" stays negative (an earlier version dropped the sign).
+  const label = (v: number) => (grid.step < 1 ? v.toFixed(1) : v.toFixed(0)).replace(/^-0(\.0)?$/, "0");
+  const showLegend = !props.compact && (props.plan?.points.length || props.robots.some((r) => r.mission));
 
   return (
-    <div className={`map ${interactive ? "interactive" : ""}`} ref={box}>
+    <div className={`map ${interactive ? "interactive" : ""} ${full ? "full" : ""}`} ref={box} data-testid="map"
+      data-follow={follow ?? ""} data-scale={view.scale.toFixed(3)}>
       <svg width={size.w} height={size.h} role="img"
         aria-label="Simulated coordinate view of both robots, in metres"
-        {...(interactive ? { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerLeave: () => setCursor(null) } : {})}>
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { setCursor(null); drag.current = null; }}>
         <rect className="outside" width={size.w} height={size.h} />
-        <rect className="area" data-testid="map-area" x={ax} y={ay} width={width_m * view.scale} height={height_m * view.scale} />
-        {grid.xs.map((x) => {
-          const [sx] = toScreen({ x_m: x, y_m: 0 });
-          return <line key={x} className={Math.abs(x) < 1e-9 ? "axis" : "grid"} x1={sx} x2={sx} y1={0} y2={size.h} />;
-        })}
-        {grid.ys.map((y) => {
-          const [, sy] = toScreen({ x_m: 0, y_m: y });
-          return <line key={y} className={Math.abs(y) < 1e-9 ? "axis" : "grid"} x1={0} x2={size.w} y1={sy} y2={sy} />;
-        })}
-        {grid.xs.map((x) => <text key={x} x={toScreen({ x_m: x, y_m: 0 })[0] + 4} y={size.h - 6}>{label(x)}</text>)}
-        {grid.ys.map((y) => <text key={y} x={5} y={toScreen({ x_m: 0, y_m: y })[1] - 4}>{label(y)}</text>)}
+        <rect className={`area ${on("boundary") ? "" : "plain"}`} data-testid="map-area" x={ax} y={ay}
+          width={width_m * view.scale} height={height_m * view.scale} />
+        {on("grid") && <>
+          {grid.xs.map((x) => {
+            const [sx] = toScreen({ x_m: x, y_m: 0 });
+            return <line key={x} className={Math.abs(x) < 1e-9 ? "axis" : "grid"} x1={sx} x2={sx} y1={0} y2={size.h} />;
+          })}
+          {grid.ys.map((y) => {
+            const [, sy] = toScreen({ x_m: 0, y_m: y });
+            return <line key={y} className={Math.abs(y) < 1e-9 ? "axis" : "grid"} x1={0} x2={size.w} y1={sy} y2={sy} />;
+          })}
+          {grid.xs.map((x) => <text key={x} className="tick" x={toScreen({ x_m: x, y_m: 0 })[0] + 4} y={size.h - 6}>{label(x)}</text>)}
+          {grid.ys.map((y) => <text key={y} className="tick" x={5} y={toScreen({ x_m: 0, y_m: y })[1] - 4}>{label(y)}</text>)}
+        </>}
 
-        {ROBOT_IDS.map((id) => (
-          <polyline key={id} className="trail" stroke={COLOR[id]} strokeDasharray={id === "R02" ? "7 4" : undefined}
+        {on("trails") && ROBOT_IDS.map((id) => (
+          <polyline key={id} className="trail" stroke={COLOR[id]} data-testid={`trail-${id}`}
             points={props.samples[id].map((s) => toScreen(s).map((v) => v.toFixed(1)).join(",")).join(" ")} />
         ))}
         {props.robots.map((robot) => robot.mission && (
-          <LiveMission key={`m-${robot.id}`} robot={robot} toScreen={toScreen}
+          <LiveMission key={`m-${robot.id}`} robot={robot} toScreen={toScreen} routes={on("routes")} points={on("waypoints")}
             replacing={props.plan?.kind === "edit" && props.plan.robot === robot.id}
             selected={props.selectedWaypoint} onSelect={props.onSelectWaypoint} />
         ))}
@@ -145,7 +204,7 @@ export function MissionMap(props: {
           <PlannedRoute plan={props.plan} robots={props.robots} toScreen={toScreen}
             selected={props.selectedWaypoint} onSelect={props.onSelectWaypoint} />
         )}
-        {props.robots.map((robot) => robot.target && robot.pose && robot.movement !== "mission" && (
+        {on("targets") && props.robots.map((robot) => robot.target && robot.pose && robot.movement !== "mission" && (
           <g key={robot.id} stroke={COLOR[robot.id]} data-testid={`target-${robot.id}`}>
             <line className="route" x1={toScreen(robot.pose)[0]} y1={toScreen(robot.pose)[1]}
               x2={toScreen(robot.target)[0]} y2={toScreen(robot.target)[1]} />
@@ -160,26 +219,58 @@ export function MissionMap(props: {
             </text>
           </g>
         )}
-        {props.robots.map((robot) => robot.pose && (
+        {on("robots") && props.robots.map((robot) => robot.pose && (
           <Marker key={robot.id} robot={robot} at={toScreen(robot.pose)} selected={props.selected === robot.id}
+            heading={on("headings")} label={on("labels")} link={on("links") ? props.links?.[robot.id] : undefined}
             onSelect={props.onSelect} />
         ))}
+        <g className="scale" transform={`translate(${on("grid") ? 40 : 14} ${size.h - (on("grid") ? 34 : 20)})`} data-testid="scale-bar"
+          data-metres={bar}>
+          <path d={`M0 -5V0H${bar * view.scale}V-5`} />
+          <text x={bar * view.scale + 6} y={0}>{bar} m</text>
+        </g>
+        {!props.compact && (
+          <g className="compass" transform={`translate(${size.w - 52} ${size.h - 58})`} aria-hidden>
+            <path d="M0 0H22M18 -4L22 0L18 4M0 0V-22M-4 -18L0 -22L4 -18" />
+            <text x={24} y={4}>+x</text><text x={-6} y={-26}>+y</text>
+          </g>
+        )}
       </svg>
-      {interactive && (
-        <div className="map-tools">
-          <button aria-label="Zoom in" onClick={() => zoom(1.35)}>+</button>
-          <button aria-label="Zoom out" onClick={() => zoom(1 / 1.35)}>−</button>
-          <button onClick={() => {
-            const points: Point[] = [
-              ...props.robots.flatMap((r) => [r.pose, r.target, ...(r.mission?.waypoints ?? [])].filter((p) => p !== null)),
-              ...(props.plan?.points ?? []),
-            ];
-            if (points.length) setManual(fit(points, size.w, size.h, 3));
-          }}>Fit all</button>
-          <button onClick={() => setManual(null)}>Reset view</button>
-        </div>
-      )}
-      {(props.plan?.points.length || props.robots.some((r) => r.mission)) && (
+      <div className="map-tools">
+        {!props.compact && (
+          <div className="map-follow" role="radiogroup" aria-label="Follow a robot">
+            {[null, ...ROBOT_IDS].map((id) => (
+              <button key={id ?? "free"} role="radio" aria-checked={follow === id}
+                onClick={() => { setFollow(id); if (!manual) setManual(home); }}>
+                {id ? `Follow ${NAME[id]}` : "Free"}
+              </button>
+            ))}
+          </div>
+        )}
+        <button aria-label="Zoom in" onClick={() => zoom(1.35)}>+</button>
+        <button aria-label="Zoom out" onClick={() => zoom(1 / 1.35)}>−</button>
+        <button onClick={() => fitTo(props.robots.flatMap((r) => [r.pose, r.target, ...(r.mission?.waypoints ?? [])]
+          .filter((p) => p !== null)).concat(props.plan?.points ?? []))}>Fit all</button>
+        {!props.compact && <button onClick={() => fitTo(missionPoints())}>Fit mission</button>}
+        <button onClick={() => { setFollow(null); setManual(null); }}>Reset view</button>
+        <span className="layers-anchor">
+          <button aria-pressed={menu} onClick={() => setMenu(!menu)}>Layers</button>
+          {menu && (
+            <div className="map-layers" role="group" aria-label="Map layers">
+              {(Object.keys(LAYERS) as Layer[]).map((layer) => (
+                <label key={layer}><input type="checkbox" checked={layers[layer]} onChange={() => toggle(layer)} /> {LAYERS[layer]}</label>
+              ))}
+              <p>Not available until real sensor data exists:</p>
+              {FUTURE_LAYERS.map((name) => (
+                <label key={name} className="future"><input type="checkbox" checked={false} disabled /> {name}</label>
+              ))}
+            </div>
+          )}
+        </span>
+        <button aria-label={full ? "Leave fullscreen" : "Fullscreen map"}
+          onClick={() => (full ? document.exitFullscreen() : box.current!.requestFullscreen?.())}>{full ? "Exit" : "⛶"}</button>
+      </div>
+      {showLegend && (
         <p className="map-legend" data-testid="map-legend">
           <span><i className="line planned" />Planned route</span>
           <span><i className="line draft" />Draft or edit</span>
@@ -190,9 +281,10 @@ export function MissionMap(props: {
           <span><i className="dot skipped" />Skipped, cancelled</span>
         </p>
       )}
-      <p className="map-note">
-        Simulated coordinates in metres, not a SLAM map. Markers are not to scale.
-        {cursor && <b> {cursor.x_m.toFixed(2)}, {cursor.y_m.toFixed(2)} m</b>}
+      <p className="map-note" data-testid="map-frame">
+        <span className="badge">{frame.source === "simulated" ? "SIMULATED" : "ROS 2"}</span>
+        {" "}frame {frame.frame_id}, metres, not a SLAM map. Markers are not to scale.
+        {cursor && <b data-testid="cursor"> {cursor.x_m.toFixed(2)}, {cursor.y_m.toFixed(2)} m</b>}
       </p>
     </div>
   );
@@ -204,22 +296,34 @@ const Target = ({ at: [x, y] }: { at: [number, number] }) => (
   </g>
 );
 
+const LINK_TEXT: Record<LinkState, string> = { ok: "connected", lost: "link lost", off: "powered off", unknown: "no data" };
+
 function Marker(props: {
-  robot: Robot; at: [number, number]; selected: boolean; onSelect?: (id: RobotId) => void;
+  robot: Robot; at: [number, number]; selected: boolean; heading: boolean; label: boolean; link?: LinkState;
+  onSelect?: (id: RobotId) => void;
 }) {
   const { robot, at: [x, y] } = props;
-  const size = robot.id === "R01" ? 1.25 : 0.95;
+  const size = robot.id === "R01" ? 1.2 : 0.9; // Jaafar carries Sfaroot, so it is drawn larger
+  const color = COLOR[robot.id];
   return (
     <g className={`marker ${robot.data === "fresh" ? "" : "dim"}`} transform={`translate(${x} ${y})`}
       data-testid={`marker-${robot.id}`} data-x={robot.pose!.x_m} data-y={robot.pose!.y_m}
       onPointerDown={props.onSelect && ((e) => { e.stopPropagation(); props.onSelect!(robot.id); })}>
-      {props.selected && <circle className="selected" r={25} stroke={COLOR[robot.id]} />}
+      <title>{`${NAME[robot.id]} (${robot.id}), heading ${degrees(robot.pose!.yaw_rad).toFixed(0)}°`}</title>
+      {props.selected && <circle className="selected" r={24} stroke={color} />}
       <g transform={`rotate(${-degrees(robot.pose!.yaw_rad)}) scale(${size})`}>
-        {robot.id === "R01"
-          ? <path d="M-11 -9H6L15 0L6 9H-11Z" fill={COLOR.R01} />
-          : <path d="M-10 -9L15 0L-10 9L-5 0Z" fill={COLOR.R02} />}
+        <rect className="body" x={-11} y={-8} width={20} height={16} rx={4} fill={color} />
+        <rect className="track" x={-12} y={-11} width={22} height={3} rx={1.5} />
+        <rect className="track" x={-12} y={8} width={22} height={3} rx={1.5} />
+        <path className="nose" d="M9 -5L15 0L9 5Z" fill={color} />
+        {props.heading && <line className="heading" x1={15} y1={0} x2={30} y2={0} stroke={color} />}
       </g>
-      <text y={34} textAnchor="middle">{NAME[robot.id]}{robot.power === "off" ? " (off)" : ""}</text>
+      {props.link && (
+        <circle className={`link ${props.link}`} cx={13} cy={-13} r={4} data-testid={`link-${robot.id}`}>
+          <title>{`MQTT: ${LINK_TEXT[props.link]}`}</title>
+        </circle>
+      )}
+      {props.label && <text y={32} textAnchor="middle">{NAME[robot.id]}{robot.power === "off" ? " (off)" : ""}</text>}
     </g>
   );
 }
@@ -243,7 +347,8 @@ function numbering(points: ReportedWaypoint[]): Map<string, string> {
 }
 
 function LiveMission(props: {
-  robot: Robot; toScreen: ToScreen; replacing: boolean; selected?: string | null; onSelect?: (id: string) => void;
+  robot: Robot; toScreen: ToScreen; replacing: boolean; routes: boolean; points: boolean;
+  selected?: string | null; onSelect?: (id: string) => void;
 }) {
   const { robot, toScreen } = props;
   const mission = robot.mission!;
@@ -252,8 +357,8 @@ function LiveMission(props: {
   const line = isLive(mission) && robot.pose ? [toScreen(robot.pose), ...ahead.map(toScreen)] : [];
   return (
     <g className={`live-mission ${robot.id}`} data-testid={`mission-${robot.id}`} data-state={mission.state}>
-      {line.length > 1 && <polyline className="planned" stroke={COLOR[robot.id]} points={path(line)} />}
-      {mission.waypoints.map((w) => (props.replacing && w.status === "pending") ? null : (
+      {props.routes && line.length > 1 && <polyline className="planned" stroke={COLOR[robot.id]} points={path(line)} />}
+      {props.points && mission.waypoints.map((w) => (props.replacing && w.status === "pending") ? null : (
         <WaypointMark key={w.waypoint_id} id={w.waypoint_id} at={toScreen(w)} label={labels.get(w.waypoint_id)!}
           status={w.status} color={COLOR[robot.id]} selected={props.selected === w.waypoint_id} onSelect={props.onSelect} />
       ))}

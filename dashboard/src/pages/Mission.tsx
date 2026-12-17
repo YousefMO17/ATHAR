@@ -6,7 +6,7 @@ import { Battery, RobotStatus } from "../components/RobotCard";
 import { SimControls } from "../components/SimControls";
 import { CommandList, Panel, Value } from "../components/ui";
 import { addPoint, EMPTY_PLAN, WaypointPanel, type Planning } from "../components/WaypointPanel";
-import { degrees, num } from "../format";
+import { degrees, linkStates, num } from "../format";
 import { isLive } from "../mission";
 import type { Point, RobotId } from "../types";
 
@@ -38,7 +38,7 @@ export function Mission({ state, samples, connected }: PageProps) {
           )}
         </header>
         <MissionMap robots={state.robots} samples={samples} area={sim.area} selected={selected}
-          draft={mode === "goto" ? draft : null} onSelect={choose}
+          draft={mode === "goto" ? draft : null} onSelect={choose} links={linkStates(state)}
           plan={mode === "mission"
             ? (liveEdit ? (plan.edit ? { robot: selected, kind: "edit", points: plan.edit } : null)
               : { robot: selected, kind: "draft", points: plan.draft })

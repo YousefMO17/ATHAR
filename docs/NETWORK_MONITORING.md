@@ -130,3 +130,30 @@ Real screenshots from the browser test:
 ![Network Monitoring](screenshots/network-monitoring.png)
 
 ![Network Fault Testing](screenshots/network-fault-testing.png)
+
+## 7. Correction after owner acceptance (2026-12-17)
+
+Before the fix in [MQTT](MQTT.md) section 14, robot-to-robot probes (R01→R02) could all show as
+unanswered after fault testing had dropped some of a robot's messages, although the robots answered.
+The same waits also inflated GS→R02 round trips (about 1 s). Section 3 was measured with the old
+code, so its rows with injected faults may include such waits; it is re-measured below.
+
+Re-run with the fixed code, 2026-12-17 15:51, Windows 11, Python 3.12.10, 50 probes per link and
+condition, loopback (one run, not a benchmark):
+
+| Condition | Link | Answered | Median | 95th pct | Max | Jitter |
+|---|---|---|---|---|---|---|
+| No injected fault | GS→R01 | 50/50 | 14.8 ms | 16.8 ms | 24.7 ms | 1.2 ms |
+| No injected fault | GS→R02 | 50/50 | 25.8 ms | 27.3 ms | 35.7 ms | 5.1 ms |
+| No injected fault | R01→R02 | 50/50 | 25.2 ms | 38.1 ms | 47.4 ms | 8.2 ms |
+| R02: 50 ms delay | GS→R02 | 50/50 | 126.9 ms | 149.1 ms | 158.7 ms | 13.1 ms |
+| R02: 50 ms delay | R01→R02 | 50/50 | 138.3 ms | 157.5 ms | 161.2 ms | 14.0 ms |
+| R02: 50 ms delay, jitter up to 50 ms | GS→R02 | 50/50 | 182.8 ms | 219.3 ms | 227.5 ms | 21.5 ms |
+| R02: 50 ms delay, jitter up to 50 ms | R01→R02 | 50/50 | 186.5 ms | 236.6 ms | 241.9 ms | 23.0 ms |
+| R02: drop 10 % incoming | GS→R02 | 46/50 | 25.3 ms | 26.8 ms | 28.4 ms | 5.4 ms |
+| R02: drop 10 % incoming | R01→R02 | 43/50 | 25.6 ms | 38.0 ms | 40.5 ms | 7.3 ms |
+
+GS→R01 stayed at 14.6–15.2 ms median in every condition. The fault rows agree with section 3
+within a few milliseconds, so the old waits did not change those numbers noticeably. The no-fault
+GS→R02 median differs between the two runs (14.2 and 25.8 ms), which shows how much a single run
+on a PC in normal use can vary.
