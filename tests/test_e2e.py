@@ -480,7 +480,15 @@ def test_layout_has_no_horizontal_overflow(page):
             wide = page.evaluate("""() => { const m = document.querySelector('main');
                 const t = document.querySelector('.topbar');
                 return [m.scrollWidth - m.clientWidth, t.scrollWidth - t.clientWidth]; }""")
-            assert wide == [0, 0], (link.inner_text(), width, wide)
+            if wide != [0, 0]:  # name what sticks out, so a failure on another OS can be fixed
+                culprits = page.evaluate("""() => { const m = document.querySelector('main');
+                    const edge = m.getBoundingClientRect().left + m.clientWidth;
+                    const out = [...document.querySelectorAll('main *, .topbar *')]
+                        .filter(e => e.getBoundingClientRect().right > edge + 1);
+                    return out.filter(e => !out.includes(e.parentElement)).slice(0, 6).map(e =>
+                        `${e.tagName}.${e.className.baseVal ?? e.className} +${Math.round(e.getBoundingClientRect().right - edge)}px`
+                        + ` "${(e.textContent || '').slice(0, 40)}"`); }""")
+                assert wide == [0, 0], (link.inner_text(), width, wide, culprits)
         open_page(page, "Mission Control")
         page.wait_for_timeout(200)
         area = page.get_by_test_id("map-area").bounding_box()

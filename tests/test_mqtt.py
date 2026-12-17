@@ -50,6 +50,22 @@ def mqtt_core(tmp_path):
     core.stop()
 
 
+def assign(core, points, timeout_s=8.0):
+    """Jaafar's assignment, once Jaafar has heard Sfaroot on the network.
+
+    Over MQTT nothing makes Core wait for the robots' messages (D-34), so right after start a slow
+    machine may not yet have delivered Sfaroot's first message to Jaafar. Jaafar then refuses, as it
+    should; an operator would retry, and so does this helper, only for that reason."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            return core.assign_scout(points)
+        except Refused as refusal:
+            assert "has not been heard" in str(refusal) and time.monotonic() < deadline, refusal
+            core.advance(0.1)
+            time.sleep(0.05)
+
+
 def wait(condition, core=None, timeout_s=8.0):
     deadline = time.monotonic() + timeout_s
     while not (result := condition()):
@@ -176,8 +192,8 @@ def test_command_acknowledged_by_the_robot_over_mqtt(mqtt_core):
     mqtt_core.advance(0.2)
     wait(lambda: mqtt_core.commands[command["id"]]["status"] in ("executing", "completed"), mqtt_core)
     assert mqtt_core.commands[command["id"]]["decided_by"] == "R01"  # the robot's ACK, not PUBACK
-    mqtt_core.advance(3.0)
-    assert mqtt_core.snapshot()["robots"][0]["pose"]["x_m"] > -3.1
+    mqtt_core.advance(3.0)  # the robot's telemetry reaches Core through the broker a moment later
+    wait(lambda: mqtt_core.snapshot()["robots"][0]["pose"]["x_m"] > -3.1, mqtt_core)
 
 
 def test_expired_and_duplicate_commands_over_mqtt(mqtt_core):
@@ -226,7 +242,7 @@ def test_lab_request_to_a_powered_off_robot_times_out(mqtt_core):
 
 def test_jaafar_assigns_sfaroot_through_the_broker(mqtt_core):
     mqtt_core.advance(0.5)
-    sent = mqtt_core.assign_scout(WAYPOINTS)
+    sent = assign(mqtt_core, WAYPOINTS)
     mqtt_core.advance(0.5)
     wait(lambda: (mqtt_core.snapshot()["robots"][1]["mission"] or {}).get("plan_id") == sent["plan_id"], mqtt_core)
     peer = [m for m in mqtt_core.messages if m["direction"] == "peer" and m["type"] == "sim.command"]
@@ -242,7 +258,7 @@ def test_busy_sfaroot_refuses_an_assignment(mqtt_core):
     mqtt_core.send_command("R02", "MISSION_START", {"plan_id": str(uuid.uuid4()), "replace": False,
                                                     "waypoints": [{"waypoint_id": "S1", "x_m": 5.0, "y_m": -4.0}]})
     mqtt_core.advance(0.5)
-    mqtt_core.assign_scout(WAYPOINTS)
+    assign(mqtt_core, WAYPOINTS)
     mqtt_core.advance(0.5)
     wait(lambda: any(e["code"] == "SCOUT_REFUSED" for e in mqtt_core.events), mqtt_core)
     assert mqtt_core.snapshot()["robots"][1]["mission"]["waypoints"][0]["waypoint_id"] == "S1"
@@ -470,7 +486,7 @@ MAP_POINTS = [{"waypoint_id": f"S{i + 1}", "x_m": x, "y_m": y}
 
 def test_map_made_assignment_is_visited_in_order_and_reported_to_jaafar_and_gs(mqtt_core):
     mqtt_core.advance(0.5)
-    sent = mqtt_core.assign_scout(MAP_POINTS)
+    sent = assign(mqtt_core, MAP_POINTS)
     record = mqtt_core.mission_history[sent["plan_id"]]
     assert record["status"] == "submitted" and record["coordinator"] == "R01" and record["waypoints"] == 3
     mqtt_core.advance(0.5)
