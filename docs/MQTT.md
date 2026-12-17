@@ -253,6 +253,10 @@ missing broker fails the run instead of skipping.
 - Everything runs on one computer over loopback. Results say nothing yet about Wi-Fi loss,
   distance or interference.
 - No TLS (section 3).
+- An event a robot sends at the moment it reconnects (for example `LINK_RESTORED`) can reach a
+  restarted broker before ATHAR Core's client has subscribed again; the broker keeps no sessions
+  across its own restart, so that event is then lost. The robot's state and mission are published
+  again on its next telemetry, so what the dashboard shows catches up; the event line may be missing.
 - On Ubuntu 26.04, `/usr/sbin/mosquitto` runs under an AppArmor profile that does not let it read
   ATHAR's `data/broker/` folder, so ATHAR's broker cannot start from the packaged binary there. CI
   adds one read-only local rule for its test folder (`/etc/apparmor.d/local/mosquitto`); AppArmor

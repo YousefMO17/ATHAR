@@ -477,6 +477,13 @@ def test_layout_has_no_horizontal_overflow(page):
         for link in page.get_by_role("navigation").get_by_role("link").all()[1:13]:
             link.click()
             page.wait_for_timeout(150)
+            # A scrollbar appearing while the page first draws can stick out for a frame; what the
+            # operator sees once the page has settled (within a second) must not overflow.
+            for _ in range(10):
+                if page.evaluate("""() => { const m = document.querySelector('main');
+                        return m.scrollWidth - m.clientWidth; }""") == 0:
+                    break
+                page.wait_for_timeout(100)
             wide = page.evaluate("""() => { const m = document.querySelector('main');
                 const t = document.querySelector('.topbar');
                 return [m.scrollWidth - m.clientWidth, t.scrollWidth - t.clientWidth]; }""")

@@ -181,8 +181,8 @@ def test_core_runs_both_robots_through_the_broker(mqtt_core):
     view = mqtt_core.network_view()
     assert view["active"] == "mqtt" and view["broker"]["state"] == "running"
     assert {c["identity"]: c["connected"] for c in view["clients"]} == {"GS": True, "R01": True, "R02": True}
-    for robot in mqtt_core.snapshot()["robots"]:
-        assert robot["state"] == "READY" and robot["received"] > 0
+    # the robots' telemetry reaches Core through the broker; Core does not block for it (D-34)
+    wait(lambda: all(r["state"] == "READY" and r["received"] > 0 for r in mqtt_core.snapshot()["robots"]), mqtt_core)
     assert mqtt_core.snapshot()["diagnostics"]["transport"] == "mqtt"
     assert all(m["transport"] == "mqtt" for m in mqtt_core.messages)
 
@@ -291,7 +291,15 @@ def test_link_loss_pauses_the_mission_and_nothing_resumes_by_itself(mqtt_core):
     mqtt_core.advance(1.0)
     wait(lambda: mqtt_core.snapshot()["robots"][0]["mission"]["state"] == "PAUSED", mqtt_core)
     assert "link" in mqtt_core.snapshot()["robots"][0]["mission"]["reason"]
-    wait(lambda: any(e["code"] == "LINK_RESTORED" for e in mqtt_core.events), mqtt_core)  # sent just after
+    # Nothing resumes by itself: the link is back, time goes on, the mission stays paused and the
+    # robot does not move. (LINK_RESTORED is sent at the moment of reconnection and can reach the
+    # broker before GS has subscribed again, so it is not guaranteed to arrive; docs/MQTT.md 12.)
+    paused_at = dict(mqtt_core.snapshot()["robots"][0]["pose"])
+    mqtt_core.advance(3.0)
+    wait(lambda: mqtt_core.snapshot()["robots"][0]["received"] > 0, mqtt_core)
+    robot = mqtt_core.snapshot()["robots"][0]
+    assert robot["mission"]["state"] == "PAUSED"
+    assert abs(robot["pose"]["x_m"] - paused_at["x_m"]) < 0.05 and abs(robot["pose"]["y_m"] - paused_at["y_m"]) < 0.05
 
 
 def test_broker_controls_manage_only_athar_own_process(mqtt_core):
