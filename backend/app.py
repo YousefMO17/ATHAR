@@ -16,7 +16,7 @@ from pydantic import Field, field_validator
 from backend.core import Core, Refused
 from backend.settings import VERSION, Deployment, Preferences, code_fingerprint
 from robotics.agent import finite
-from simulation.config import Overrides, RobotId, SimConfig, Strict
+from simulation.config import Overrides, RobotId, SimConfig, SortieFaults, Strict
 
 LIVE_PERIOD_S = 0.1
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "testserver"}
@@ -69,6 +69,12 @@ class Waypoint(Strict):
 
 class AssignBody(Strict):
     waypoints: list[Waypoint] = Field(min_length=1, max_length=50)
+
+
+class SortieBody(Strict):
+    """Operator request for the scout sortie (ATH-401). Only `prepare` takes waypoints."""
+    waypoints: list[Waypoint] = Field([], max_length=50)
+    auto_deploy: bool = False
 
 
 class ProbeBody(Strict):
@@ -234,6 +240,16 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
     @app.put("/api/network/faults/{robot_id}")
     def faults(robot_id: RobotId, body: FaultBody):
         return core.set_faults(robot_id, body.model_dump())
+
+    @app.post("/api/sortie/{action}")
+    def sortie(action: Literal["prepare", "clear_plan", "wake", "deploy", "recall", "shutdown", "acknowledge"],
+               body: SortieBody | None = None):
+        params = body.model_dump() if body and action == "prepare" else {}
+        return core.sortie_action(action, params)
+
+    @app.put("/api/sortie/faults")
+    def sortie_faults(body: SortieFaults):
+        return core.set_sortie_faults(body)
 
     @app.post("/api/network/assign")
     def assign(body: AssignBody):

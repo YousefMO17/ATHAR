@@ -107,6 +107,12 @@ class MqttTransport(Transport):
             self.stop()
             self._status.detail = "link cut by the fault injector"
 
+    def resume(self) -> None:
+        """Open the client again after `stop`, as a robot does when it is switched on (D-41)."""
+        if self._closing and not self.held_down:
+            self._closing = False
+            self.start()
+
     def wait_connected(self, timeout_s: float = 5.0) -> bool:
         deadline = time.monotonic() + timeout_s
         while not self._status.connected and time.monotonic() < deadline:

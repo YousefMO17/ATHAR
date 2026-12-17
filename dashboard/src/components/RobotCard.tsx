@@ -16,7 +16,7 @@ export function RobotStatus({ robot }: { robot: Robot }) {
       </span>
       <Status tone={process === "running" ? "good" : "bad"}>Process {process}</Status>
       <Status tone={robot.power === "on" ? "good" : robot.power === "off" ? "idle" : "bad"}>
-        {robot.power === "unknown" ? "Power unknown" : `Powered ${robot.power}`}
+        {robot.power === "unknown" ? "Power unknown" : robot.expected_off ? "Docked, powered off" : `Powered ${robot.power}`}
       </Status>
       <Status tone={DATA[robot.data][0]}>{DATA[robot.data][1]}</Status>
     </div>

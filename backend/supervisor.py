@@ -35,7 +35,8 @@ class RobotRuntime:
     def running(self) -> bool:
         return self.status == "running"
 
-    def start(self, mission_id: str, mqtt: tuple[Transport, MqttSettings] | None = None) -> None:
+    def start(self, mission_id: str, mqtt: tuple[Transport, MqttSettings] | None = None,
+              data_dir: str | None = None) -> None:
         """Local IPC by default. With `mqtt`, the robot process opens its own MQTT client from the
         settings, and Core reads this robot's messages through the given endpoint."""
         if self.running:
@@ -47,7 +48,7 @@ class RobotRuntime:
             self.transport, robot_side = queue_pair(ctx, QUEUE_SIZE)
         self._control, robot_control = ctx.Pipe()
         self.process = ctx.Process(target=run, name=f"athar-{self.robot_id}", daemon=True,
-                                   args=(self.robot_id, mission_id, robot_side, robot_control))
+                                   args=(self.robot_id, mission_id, robot_side, robot_control, data_dir))
         self.process.start()
         robot_control.close()
         self.transport.start()

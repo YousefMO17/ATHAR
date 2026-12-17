@@ -49,7 +49,8 @@ export function Broker({ state, connected }: PageProps) {
           <tbody>{net.clients.map((c) => (
             <tr key={c.identity} data-testid={`client-${c.identity}`}>
               <th scope="row">{c.identity}</th><td className="mono">{c.client_id}</td><td className="mono">{c.username}</td>
-              <td>{c.connected === null ? "—" : <Status tone={c.connected ? "good" : "bad"}>{c.connected ? "Connected" : "Disconnected"}</Status>}</td>
+              <td>{c.connected === null ? "—" : c.expected_off && !c.connected ? <Status tone="idle">Off, docked (expected)</Status>
+                : <Status tone={c.connected ? "good" : "bad"}>{c.connected ? "Connected" : "Disconnected"}</Status>}</td>
               <td>{c.presence === undefined || c.presence === null ? "—"
                 : <span title={c.presence_reason ?? ""}>{c.presence ? "Online" : "Offline"}{c.presence_at ? ` since ${localTime(c.presence_at)}` : ""}</span>}</td>
             </tr>))}</tbody>

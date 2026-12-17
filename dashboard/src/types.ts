@@ -17,6 +17,8 @@ export interface Robot {
   source: "simulated" | "physical" | "synthetic";
   process: { status: "running" | "failed" | "stopped"; pid: number | null; error: string | null; restarts: number };
   power: "on" | "off" | "unknown";
+  /** Powered off on purpose: Sfaroot docked in Jaafar's bay (Operational Rescue). Not a fault. */
+  expected_off?: boolean;
   data: "fresh" | "stale" | "off" | "unavailable";
   session_id: string | null;
   last_message_age_s: number | null;
@@ -111,6 +113,34 @@ export interface State {
     scheduler: string; transport: string; validation_failures: number; errors: SimEvent[]; messages_logged: number;
   };
   network: Network;
+  /** "operational_rescue": Sfaroot is carried by Jaafar and deployed through it (ATH-401). */
+  profile?: "engineering_lab" | "operational_rescue";
+  sortie?: SortieView | null;
+}
+
+export type SortieState = "DOCKED_OFF" | "WAKING" | "PREPARING" | "DEPLOYING" | "COOPERATING" | "RENDEZVOUS"
+  | "RECOVERING" | "SECURED" | "SYNCING" | "POWERING_DOWN" | "SORTIE_ABORTED" | "MECH_FAULT" | "R02_UNRECOVERED"
+  | "SYNC_INCOMPLETE" | "POWER_FAULT";
+export type SortieAction = "prepare" | "clear_plan" | "wake" | "deploy" | "recall" | "shutdown" | "acknowledge";
+export type Pose = Point & { yaw_rad: number };
+
+/** Jaafar's sim.sortie report, as received over the network. */
+export interface SortieReport {
+  sim_time_s: number; profile: string; sortie_id: string | null; state: SortieState; stage: string; reason: string;
+  attempt: number;
+  scout: { power_good: boolean; halt_ok: boolean; link: "off" | "waiting" | "connected" | "lost";
+           robot_state: string | null; session_id: string | null };
+  lock: "engaged" | "released"; in_bay: boolean; bay: Pose; exit: Point | null;
+  prepared: { waypoint_id: string; x_m: number; y_m: number }[]; plan_id: string | null; auto_deploy: boolean;
+  stages: { stage: string; sim_time_s: number; detail?: string }[];
+  blocked: Record<SortieAction, string | null>;
+}
+
+export interface SortieView {
+  profile: "operational_rescue"; report: SortieReport | null; report_age_s: number | null;
+  /** From Jaafar's own pose telemetry while the lock is engaged; Sfaroot sends nothing then. */
+  docked_pose: Pose | null;
+  faults: Record<string, boolean>; setup: Record<string, number | string | boolean>;
 }
 
 export type Identity = "GS" | RobotId;
@@ -155,6 +185,7 @@ export interface Network {
   keepalive_s?: number | null; broker_acks?: number; sys: Record<string, string>;
   foreign_messages?: number; retained_skipped?: number;
   clients: { identity: Identity; client_id: string; username: string; connected: boolean | null;
+    /** Sfaroot docked and off on purpose: no connection is expected. */ expected_off?: boolean;
              presence: boolean | null | undefined; presence_reason: string | null | undefined;
              presence_at: string | null | undefined }[];
   lab: LabEntry[];
@@ -173,6 +204,8 @@ export interface Faults {
 }
 
 export interface LinkStats {
+  /** Why this link is not measured now (a docked, powered-off scout), or null. */
+  not_applicable?: string | null;
   link: string; probes: number; answered: number; unanswered: number; unanswered_pct: number | null;
   last_ms: number | null; min_ms: number | null; avg_ms: number | null; p95_ms: number | null;
   max_ms: number | null; jitter_ms: number | null; series: [string, number | null][];

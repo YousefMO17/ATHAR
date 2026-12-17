@@ -1,0 +1,43 @@
+<?xml version="1.0" ?>
+<mxfile host="app.diagrams.net">
+ <diagram name="Jaafar's sortie state machine (ATH-401, ARCHITECTURE 4.1 names; simulation verified)">
+  <mxGraphModel grid="1" page="1" pageWidth="1300" pageHeight="640">
+   <root>
+<mxCell id="0"/>
+<mxCell id="1" parent="0"/>
+<mxCell id="title" value="Jaafar's sortie state machine (ATH-401, ARCHITECTURE 4.1 names; simulation verified)" style="text;html=1;fontStyle=1;fontSize=15;align=left;" vertex="1" parent="1"><mxGeometry x="40" y="10" width="1000" height="30" as="geometry"/></mxCell>
+<mxCell id="c1" value="DOCKED_OFF" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="90" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c2" value="WAKING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="285" y="90" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c3" value="PREPARING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="530" y="90" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c4" value="DEPLOYING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="775" y="90" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c5" value="COOPERATING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="1020" y="90" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c6" value="RENDEZVOUS" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="1020" y="250" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c7" value="RECOVERING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="775" y="250" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c8" value="SECURED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="530" y="250" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c9" value="SYNCING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="285" y="250" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c10" value="POWERING_DOWN" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#4a617f;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="250" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c11" value="wake request:&lt;br&gt;WAKE pulse" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c1" target="c2"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c12" value="power good, BOOT_OK,&lt;br&gt;READY over MQTT" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c2" target="c3"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c13" value="deploy: Jaafar still,&lt;br&gt;lock released" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c3" target="c4"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c14" value="SCOUT_DEPLOY completed,&lt;br&gt;bay sensor clear" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c4" target="c5"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c15" value="recall / mission done:&lt;br&gt;SCOUT_RETURN" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c5" target="c6"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c16" value="Sfaroot DOCKING" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c6" target="c7"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c17" value="bay sensor + lock" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c7" target="c8"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c18" value="Sfaroot SECURED:&lt;br&gt;SCOUT_SHUTDOWN" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c8" target="c9"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c19" value="record saved:&lt;br&gt;HALT_OK" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c9" target="c10"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c20" value="power good drops: sortie closed" style="html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;verticalAlign=bottom;" edge="1" parent="1" source="c10" target="c1"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c21" value="SORTIE_ABORTED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="420" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c22" value="wake, boot, connect or&lt;br&gt;deploy failed; scout stays locked" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1"><mxGeometry x="40" y="472" width="190" height="40" as="geometry"/></mxCell>
+<mxCell id="c23" value="MECH_FAULT" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="285" y="420" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c24" value="bay sensor disagrees&lt;br&gt;with Sfaroot" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1"><mxGeometry x="285" y="472" width="190" height="40" as="geometry"/></mxCell>
+<mxCell id="c25" value="R02_UNRECOVERED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="530" y="420" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c26" value="no return in time" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1"><mxGeometry x="530" y="472" width="190" height="40" as="geometry"/></mxCell>
+<mxCell id="c27" value="SYNC_INCOMPLETE" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="775" y="420" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c28" value="save failed: scout stays&lt;br&gt;powered, keeps its data" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1"><mxGeometry x="775" y="472" width="190" height="40" as="geometry"/></mxCell>
+<mxCell id="c29" value="POWER_FAULT" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="1020" y="420" width="150" height="46" as="geometry"/></mxCell>
+<mxCell id="c30" value="no HALT_OK: power&lt;br&gt;not cut blindly" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1"><mxGeometry x="1020" y="472" width="190" height="40" as="geometry"/></mxCell>
+<mxCell id="c31" value="Every fault ends only by an operator acknowledgement (to DOCKED_OFF). With Sfaroot powered in the bay it is an explicit, logged power cut (I-7); refused while Sfaroot is powered outside the bay.&lt;br&gt;Jaafar holds its position from WAKING until DOCKED_OFF (D-39). PREPARING timeout: orderly shutdown (D-42). Link loss while exploring: Sfaroot pauses, nothing resumes (D-30, D-40)." style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1"><mxGeometry x="40" y="540" width="1180" height="60" as="geometry"/></mxCell>
+   </root>
+  </mxGraphModel>
+ </diagram>
+</mxfile>

@@ -20,16 +20,16 @@ Order below is a recommendation, never permission to start. The owner may reorde
 | ATH-104 | Unattended scenario report with pass or fail | ATH-101 | Runs unattended, returns pass or fail |
 | ATH-201 | Robot-to-robot networking: broker, credentials, access rules; Communication Lab (assigned 2026-12-15; in review) | ATH-101, O-14 (resolved) | MVP-10 |
 | ATH-202 | Command handling and safety checks | ATH-201 | MVP-03, MVP-04 |
-| ATH-301 | Durable store and offline queue | ATH-201 | MVP-07 |
+| ATH-301 | Durable store and offline queue (approved 2026-12-17 as stage 2 of the mother rover milestone) | ATH-401 | MVP-07 |
 | ATH-302 | Resumable file transfer with integrity checks | ATH-301 | MVP-05 |
-| ATH-303 | Offline recovery and manifest synchronisation | ATH-302 | MVP-02, MVP-06 |
-| ATH-401 | Sortie lifecycle, faults and interlocks | ATH-202, ATH-303 | MVP-01, 08, 09, 11 |
+| ATH-303 | Offline recovery and synchronisation; persistent mission history (approved 2026-12-17 as stage 3; file transfer ATH-302 deferred) | ATH-301 | MVP-02, MVP-06 |
+| ATH-401 | Sortie lifecycle, faults and interlocks; mother rover and scout profiles (assigned 2026-12-17, stage 1, ahead of ATH-202 and ATH-303 by owner decision) | ATH-103 | MVP-01, 08, 09, 11 |
+| ATH-402 | Dashboard views for sortie, buffering and sync; command-center visual upgrade (ID approved 2026-12-17, stage 4) | ATH-303 | MVP-13 |
 
 ## Priority B — completes the software MVP
 
 | Item | Depends on | Accepted when |
 |---|---|---|
-| Dashboard views for sortie, sync and links | ATH-401 | MVP-13 |
 | Semantic transport, modes A and B, with byte report | ATH-302; AI-team samples or labelled fixtures (O-05) | MVP-12 |
 | Clean-checkout run of the whole MVP | All above | MVP-14 |
 

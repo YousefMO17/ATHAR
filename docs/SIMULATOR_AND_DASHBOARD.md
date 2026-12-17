@@ -23,6 +23,13 @@ to report them, the launcher and a dashboard banner say to run `Stop-ATHAR.bat` 
 A page that fails to draw shows its error in place of the page, and the rest of the command center,
 STOP ALL included, keeps working.
 
+ATHAR starts in the **Operational Rescue** profile (D-36, proposed): Sfaroot is locked in Jaafar's
+bay and powered off, which is a normal state, not a fault. Sfaroot is woken, deployed, recalled and
+shut down from **Scout Operations**, always through Jaafar ([SORTIE_LIFECYCLE](SORTIE_LIFECYCLE.md)).
+To use both robots independently, as in all earlier tasks, load the `stationary` scenario (or any
+non-rescue scenario) in the Simulation Lab: that is the **Engineering Lab** profile. The start-up
+scenario is the `start_scenario` setting in `data/settings.json`.
+
 ## 2. Architecture
 
 ```mermaid

@@ -47,7 +47,9 @@ def robot_topics(robot_id: str) -> tuple[list[str], list[str]]:
     write = [f"athar/v1/+/{robot_id}/{t}" for t in PUBLISHED] \
         + [f"athar/v1/+/{peer}/sim/lab/request", "athar/v1/+/GS/sim/lab/request"]
     if robot_id == "R01":
-        write.append("athar/v1/+/R02/command")  # scout assignments
+        write.append("athar/v1/+/R02/command")  # scout assignments and sortie commands
+        # Jaafar owns the sortie (ARCHITECTURE 4.1): only it publishes the sortie state (ATH-401)
+        write += ["athar/v1/+/R01/state/sortie", "athar/v1/+/R01/sim/sortie"]
     # A robot hears what its peer publishes, but never commands addressed to someone else.
     read = [f"athar/v1/+/{robot_id}/command", f"athar/v1/+/{robot_id}/sim/lab/request",
             "athar/v1/+/GS/sim/lab/response", "athar/v1/+/GS/sim/presence"] \

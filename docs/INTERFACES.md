@@ -162,13 +162,27 @@ history.
 
 Contract v1.0 is **unchanged**. It carries goals such as `ASSIGN_ZONE`, so it cannot express four
 things ATH-101 needs. They live in a separate schema, `simulation/schemas/athar-sim-v1.schema.json`,
-with the same envelope, `schema_version` `sim-1.2` and `source` fixed to `simulated`. Examples are in
+with the same envelope, `schema_version` `sim-1.3` and `source` fixed to `simulated`. Examples are in
 `simulation/schemas/examples/`. Version 1.1 (ATH-105) added the `MISSION_*` commands, the
 `sim.mission` report and the `mission` movement ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)). Version
 1.2 (ATH-201) adds `sim.presence` (retained online/offline, also the MQTT last will) and the
 Communication Lab messages `sim.lab.request`, `sim.lab.response` and `sim.lab.result`
 ([MQTT](MQTT.md) sections 4 and 6). Over MQTT, R01 may send R02 `STOP` and the `MISSION_START`,
 `MISSION_PAUSE`, `MISSION_RESUME` and `MISSION_CANCEL` commands; R02 refuses everything else from R01.
+
+Version 1.3 (ATH-401, [SORTIE_LIFECYCLE](SORTIE_LIFECYCLE.md)) adds the scout sortie:
+
+- `sim.command` `SCOUT_DEPLOY` (`sortie_id`, `exit` point, `rendezvous` pose), `SCOUT_RETURN`
+  (`sortie_id`, `approach` point, `bay` pose) and `SCOUT_SHUTDOWN` (`sortie_id`, `reason`). The target
+  is always R02. Sfaroot accepts them only from R01 and only in Operational Rescue.
+- `sim.sortie`, sent by R01 only: the sortie state, its stage, the dock contacts as Jaafar senses
+  them, the prepared mission, the stages reached, and for each operator action the reason it is
+  blocked (or null).
+- The `sim.status` movement values `deploying`, `returning` and `docking`.
+
+The v1 `state.sortie` is used unchanged by Jaafar, and the envelope's `sortie_id` is set during a
+sortie. In Operational Rescue Sfaroot refuses `MISSION_START` from GS ("missions come through
+Jaafar"). GS `STOP` is always accepted.
 
 | Needed | Used now | Proposed for v1 later |
 |---|---|---|

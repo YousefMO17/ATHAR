@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { COLOR, degrees, NAME } from "../format";
 import { isLive } from "../mission";
 import {
-  ROBOT_IDS, type PlannedWaypoint, type Point, type ReportedWaypoint, type Robot, type RobotId, type Sample, type Simulation,
+  ROBOT_IDS, type PlannedWaypoint, type Point, type ReportedWaypoint, type Robot, type RobotId, type Sample, type Simulation, type SortieView,
 } from "../types";
 
 interface View { x: number; y: number; scale: number } // centre in metres, pixels per metre
@@ -56,6 +56,8 @@ export function MissionMap(props: {
   plan?: { robot: RobotId; kind: "draft" | "edit"; points: PlannedWaypoint[] } | null;
   selectedWaypoint?: string | null; onSelectWaypoint?: (id: string) => void;
   links?: Partial<Record<RobotId, LinkState>>; frame?: MapFrame; compact?: boolean;
+  /** Operational Rescue: draws a docked Sfaroot inside Jaafar and the hatch exit point. */
+  sortie?: SortieView | null;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
@@ -67,6 +69,9 @@ export function MissionMap(props: {
   const [menu, setMenu] = useState(false);
   const [full, setFull] = useState(false);
   const frame = props.frame ?? SIM_FRAME;
+  const report = props.sortie?.report;
+  const docked = report?.lock === "engaged" ? props.sortie?.docked_pose ?? null : null;
+  const exit = report?.exit ?? null;
   const { width_m, height_m } = props.area;
   const corners = [{ x_m: -width_m / 2, y_m: -height_m / 2 }, { x_m: width_m / 2, y_m: height_m / 2 }];
   const home = fit(corners, size.w, size.h, 1.6);
@@ -219,11 +224,29 @@ export function MissionMap(props: {
             </text>
           </g>
         )}
-        {on("robots") && props.robots.map((robot) => robot.pose && (
+        {exit && (
+          <g className="hatch-exit" transform={`translate(${toScreen(exit).join(" ")})`} data-testid="hatch-exit">
+            <title>Rear hatch exit and docking approach point (simulated geometry)</title>
+            <path d="M-5 -5L5 5M-5 5L5 -5" />
+            {on("labels") && <text y={-9} textAnchor="middle">hatch</text>}
+          </g>
+        )}
+        {on("robots") && props.robots.map((robot) => robot.pose && !(robot.id === "R02" && docked) && (
           <Marker key={robot.id} robot={robot} at={toScreen(robot.pose)} selected={props.selected === robot.id}
             heading={on("headings")} label={on("labels")} link={on("links") ? props.links?.[robot.id] : undefined}
             onSelect={props.onSelect} />
         ))}
+        {on("robots") && docked && (
+          <g className="docked" transform={`translate(${toScreen(docked).join(" ")})`} data-testid="marker-R02-docked"
+            data-x={docked.x_m} data-y={docked.y_m}>
+            <title>Sfaroot docked in Jaafar's bay; position derived from Jaafar's telemetry</title>
+            <g transform={`rotate(${-degrees(docked.yaw_rad)}) scale(0.55)`}>
+              <rect x={-11} y={-8} width={20} height={16} rx={4} />
+              <path d="M9 -5L15 0L9 5Z" />
+            </g>
+            {on("labels") && <text y={-20} textAnchor="middle">Sfaroot docked</text>}
+          </g>
+        )}
         <g className="scale" transform={`translate(${on("grid") ? 40 : 14} ${size.h - (on("grid") ? 34 : 20)})`} data-testid="scale-bar"
           data-metres={bar}>
           <path d={`M0 -5V0H${bar * view.scale}V-5`} />

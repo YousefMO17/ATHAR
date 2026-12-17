@@ -1,7 +1,7 @@
 """Built-in scenarios. Scripted commands go through the same path as dashboard commands."""
 from pydantic import BaseModel
 
-from simulation.config import RobotSetup, ScriptStep, SimConfig
+from simulation.config import RobotSetup, ScriptStep, SimConfig, SortieFaults, SortieSetup
 
 
 class Scenario(BaseModel):
@@ -37,7 +37,42 @@ def _scenario(id_: str, title: str, description: str, **config) -> Scenario:
     return Scenario(id=id_, title=title, description=description, config=SimConfig(**config))
 
 
+def _rescue(**sortie) -> dict:
+    """Operational Rescue: Sfaroot starts locked in Jaafar's bay, powered off (ATH-401)."""
+    return {"robots": _robots({"x_m": -6, "y_m": 0}, {"x_m": -6, "y_m": 0, "powered": False}),
+            "sortie": SortieSetup(profile="operational_rescue", **sortie)}
+
+
+SCOUT_PLAN = [{"waypoint_id": "S1", "x_m": -3.5, "y_m": -3.0}, {"waypoint_id": "S2", "x_m": -1.5, "y_m": -4.0},
+              {"waypoint_id": "S3", "x_m": -3.0, "y_m": -4.5}]
+
+
+def _sortie(at_s: float, trigger: str) -> ScriptStep:
+    return _step(at_s, "R01", "SCOUT_SORTIE", trigger=trigger, waypoints=SCOUT_PLAN)
+
+
 BUILTIN = [
+    _scenario("rescue_docked", "Operational Rescue: Sfaroot docked in Jaafar",
+              "The intended rescue workflow. Jaafar is on; Sfaroot is locked in its bay and powered off. "
+              "Prepare a scout mission, wake Sfaroot through Jaafar, deploy, recall.", **_rescue()),
+    _scenario("rescue_carry", "Operational Rescue: Jaafar carries Sfaroot",
+              "Jaafar drives a route with Sfaroot docked and off: Sfaroot sends nothing and travels in the bay.",
+              script=[_go(0.5, "R01", 0, 2), _go(14, "R01", 4, -1)], **_rescue()),
+    _scenario("rescue_narrow_passage", "Operational Rescue: narrow passage sortie",
+              "Jaafar drives to a passage too narrow for it. A simulated narrow-passage trigger makes Jaafar "
+              "wake Sfaroot, deploy it with a prepared three-waypoint mission, recall it when done, dock it, "
+              "and let it save its record and shut down.",
+              script=[_go(0.5, "R01", -2, -1), _sortie(9, "narrow_passage")], **_rescue()),
+    _scenario("rescue_boot_failure", "Operational Rescue: scout fails to boot",
+              "Simulated: Sfaroot's controller hangs in BOOTING. Jaafar waits for BOOT_OK, then aborts the "
+              "sortie and reports where it failed. Sfaroot stays locked in the bay.",
+              script=[_sortie(1, "difficult_area")],
+              **_rescue(wake_timeout_s=6, wake_retries=1, faults=SortieFaults(boot_hangs=True))),
+    _scenario("rescue_docking_failure", "Operational Rescue: docking not confirmed",
+              "Simulated: Jaafar's bay sensor never confirms Sfaroot in place. Sfaroot returns and stops, but "
+              "the sortie ends in MECH_FAULT: no false docking and no automatic shutdown.",
+              script=[_sortie(1, "difficult_area")],
+              **_rescue(recover_timeout_s=20, faults=SortieFaults(dock_sensor_fails=True))),
     _scenario("stationary", "Both robots stationary",
               "Nothing moves until you send a command. Use it for manual driving."),
     _scenario("both_moving", "Both robots moving independently",

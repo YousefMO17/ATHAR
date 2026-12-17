@@ -9,7 +9,8 @@ def deployment(tmp_path):
     """Local IPC: these tests check robot logic and replay, which must not depend on a network.
     The MQTT path has its own tests against a real broker (tests/test_mqtt.py)."""
     data_dir = tmp_path / "data"
-    write_json(data_dir / "settings.json", {"transport": "local-ipc"})
+    # Engineering Lab: both robots independent and on. Operational Rescue has its own tests.
+    write_json(data_dir / "settings.json", {"transport": "local-ipc", "start_scenario": "stationary"})
     return Deployment(data_dir=data_dir)
 
 
