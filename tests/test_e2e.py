@@ -232,8 +232,8 @@ def test_waypoint_missions_from_the_map(page):
     assert order_reached(robot(page, "R02")["mission"]) == ["S1", "S2", "S3"]
     final = robot(page, "R01")["pose"]
     assert abs(final["x_m"] - jaafar["J4"][0]) < 0.06 and abs(final["y_m"] - jaafar["J4"][1]) < 0.06
-    for waypoint_id in jaafar:
-        assert page.get_by_test_id(f"waypoint-{waypoint_id}").get_attribute("data-status") == "reached"
+    for waypoint_id in jaafar:  # the page shows the last mission report a moment after the API has it
+        until(lambda: page.get_by_test_id(f"waypoint-{waypoint_id}").get_attribute("data-status") == "reached", timeout_s=5)
     page.get_by_test_id("finished-mission").get_by_text("5 of 5 reached").wait_for()
     shot(page, "waypoint-mission-complete")
     page.get_by_role("button", name="Clear completed mission").click()
