@@ -16,7 +16,7 @@ from jsonschema import Draft202012Validator
 ROOT = Path(__file__).resolve().parents[1]
 V1_SCHEMA = ROOT / "communication" / "schemas" / "athar-message-v1.schema.json"
 SIM_SCHEMA = ROOT / "simulation" / "schemas" / "athar-sim-v1.schema.json"
-SIM_VERSION = "sim-1.2"
+SIM_VERSION = "sim-1.3"
 
 PRIORITY = {
     "command": "critical",
@@ -28,6 +28,8 @@ PRIORITY = {
     "sim.lab.request": "normal",
     "sim.lab.response": "normal",
     "sim.lab.result": "normal",
+    "sim.sortie": "operational",
+    "state.sortie": "operational",
     "state.robot": "operational",
     "event": "operational",
     "telemetry.pose": "operational",
@@ -76,6 +78,7 @@ class MessageBuilder:
         self.mission_id = mission_id
         self.source = source
         self.session_id = str(uuid.uuid4())
+        self.sortie_id: str | None = None  # set while a scout sortie is open (ATH-401)
         self._seq: dict[str, int] = defaultdict(int)
 
     def new_session(self) -> str:
@@ -95,7 +98,7 @@ class MessageBuilder:
             "type": type_,
             "sender_id": self.sender_id,
             "mission_id": self.mission_id,
-            "sortie_id": None,
+            "sortie_id": self.sortie_id,
             "session_id": session_id or self.session_id,
             "stream_id": stream_id,
             "seq": seq,

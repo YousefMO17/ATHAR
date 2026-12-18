@@ -29,7 +29,8 @@ export function Network({ state, connected }: PageProps) {
           <thead><tr><th>Link</th><th>Probes</th><th>Answered</th><th>Unanswered</th><th>Last</th><th>Min</th><th>Avg</th><th>95th pct</th><th>Max</th><th>Jitter</th></tr></thead>
           <tbody>{m.links.map((l) => (
             <tr key={l.link} data-testid={`link-${l.link}`}>
-              <th scope="row"><i className="swatch" style={{ background: COLORS[l.link] }} />{l.link}</th>
+              <th scope="row"><i className="swatch" style={{ background: COLORS[l.link] }} />{l.link}
+                {l.not_applicable && <small className="suspended"> probes suspended: {l.not_applicable}</small>}</th>
               <td>{l.probes}</td><td>{l.answered}</td>
               <td>{l.unanswered_pct === null ? "—" : `${l.unanswered} (${num(l.unanswered_pct, 1)} %)`}</td>
               <td>{ms(l.last_ms)}</td><td>{ms(l.min_ms)}</td><td>{ms(l.avg_ms)}</td><td>{ms(l.p95_ms)}</td><td>{ms(l.max_ms)}</td><td>{ms(l.jitter_ms)}</td>
@@ -53,7 +54,8 @@ export function Network({ state, connected }: PageProps) {
             const f = m.faults[r.id];
             return (
               <tr key={r.id}><th scope="row">{r.id}</th>
-                <td>{t ? <Status tone={t.connected ? "good" : "bad"}>{t.connected ? "Yes" : "No"}</Status> : "—"}</td>
+                <td>{t ? (r.expected_off && !t.connected ? <Status tone="idle">Off, docked (expected)</Status>
+                  : <Status tone={t.connected ? "good" : "bad"}>{t.connected ? "Yes" : "No"}</Status>) : "—"}</td>
                 <td>{t?.reconnects ?? "—"}</td><td>{t?.dropped ?? "—"}</td><td>{net.late_commands[r.id]}</td>
                 <td>{f?.active ? <Status tone="warn">Injected</Status> : "None"}</td></tr>);
           })}</tbody>

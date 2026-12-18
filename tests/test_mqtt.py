@@ -42,7 +42,7 @@ def broker(tmp_path):
 @pytest.fixture
 def mqtt_core(tmp_path):
     data_dir = tmp_path / "data"
-    write_json(data_dir / "settings.json", {"transport": "mqtt"})
+    write_json(data_dir / "settings.json", {"transport": "mqtt", "start_scenario": "stationary"})
     core = Core(Deployment(data_dir=data_dir, broker_port=free_port()), realtime=False)
     core.start()
     assert core.transport_name == "mqtt", core.broker_failure
@@ -329,7 +329,7 @@ def test_falls_back_to_local_ipc_when_the_port_is_taken(tmp_path):
         squatter.bind(("127.0.0.1", 0))
         squatter.listen()
         data_dir = tmp_path / "data"
-        write_json(data_dir / "settings.json", {"transport": "mqtt"})
+        write_json(data_dir / "settings.json", {"transport": "mqtt", "start_scenario": "stationary"})
         core = Core(Deployment(data_dir=data_dir, broker_port=squatter.getsockname()[1]), realtime=False)
         core.start()
         try:

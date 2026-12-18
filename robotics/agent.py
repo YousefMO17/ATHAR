@@ -16,6 +16,8 @@ from communication.transport import Transport
 from robotics.hardware import RobotHardware
 from robotics.mission import MissionError, WaypointMission
 from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
+from robotics.scout import SCOUT_COMMANDS
+from robotics.sortie import DockInputs, SortieError
 
 SELF_CHECK_AT_S = 0.5
 READY_AT_S = 1.0
@@ -25,7 +27,10 @@ STOPS = ("STOP", "DISABLE_MOTORS")
 LAB_TIMEOUT_S = 3.0
 COMMAND_TTL_MS = 2000
 # What another robot may ask of this one: assignment control only, never direct driving.
-PEER_COMMANDS = {"STOP", "MISSION_START", "MISSION_PAUSE", "MISSION_RESUME", "MISSION_CANCEL"}
+PEER_COMMANDS = {"STOP", "MISSION_START", "MISSION_PAUSE", "MISSION_RESUME", "MISSION_CANCEL", *SCOUT_COMMANDS}
+# States in which the drive may be enabled; a scout's lock can still hold it (I-4).
+MOTION_STATES = ("READY", "DEPLOYING", "EXPLORING", "RETURNING", "DOCKING")
+SCOUT_MOVEMENT = {"deploying": "deploying", "returning": "returning", "aligning": "docking", "docking": "docking"}
 REMEMBERED_COMMANDS = 500
 EPS = 1e-9
 
@@ -41,6 +46,9 @@ class AgentConfig:
     battery_period_s: float
     battery_low_pct: float
     frame: str = "sim_world"
+    boot_s: float = SELF_CHECK_AT_S
+    self_check_s: float = READY_AT_S - SELF_CHECK_AT_S
+    ready_needs_link: bool = False  # a scout is READY only once it is on the broker (ATH-401)
 
 
 class RobotAgent:
@@ -67,11 +75,18 @@ class RobotAgent:
         self.assignment: dict | None = None  # scout assignment sent by this robot (R01)
         self._acks: OrderedDict[str, tuple[str, dict]] = OrderedDict()
         self._low_battery = False
-        self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0, "mission": 0.0}
+        self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0, "mission": 0.0, "sortie": 0.0}
+        self.self_checked = False
+        self.scout = None   # ScoutRole: Sfaroot in Operational Rescue (ATH-401)
+        self.sortie = None  # SortieManager: Jaafar in Operational Rescue (ATH-401)
+        self.dock_inputs = DockInputs()
+        self._sortie_published: str | None = None
 
     # ---- lifecycle ---------------------------------------------------------
     @property
     def movement(self) -> str:
+        if self.scout and self.scout.phase:
+            return SCOUT_MOVEMENT[self.scout.phase]
         if self.active:
             return "go_to" if self.active["name"] == "GO_TO" else "manual"
         return "mission" if self.mission and self.mission.running else "stationary"
@@ -81,9 +96,20 @@ class RobotAgent:
         """The point being driven to: a Go To target or the active waypoint of a running mission."""
         if self.target:
             return self.target
+        if self.scout and self.scout.target:
+            return self.scout.target
         if self.mission and self.mission.running and (waypoint := self.mission.active):
             return waypoint.x_m, waypoint.y_m
         return None
+
+    @property
+    def motors_allowed(self) -> bool:
+        return self.state in MOTION_STATES and not (self.scout and self.scout.lock)
+
+    @property
+    def free_state(self) -> str:
+        """The state in which this robot takes missions and driving commands."""
+        return "EXPLORING" if self.scout else "READY"
 
     @property
     def battery_empty(self) -> bool:
@@ -94,6 +120,7 @@ class RobotAgent:
         self.now = now
         self._last_seq = {}
         self._due = dict.fromkeys(self._due, now)
+        self.self_checked = not boot
         if boot:
             self._booted_at = now
             self._set_state("BOOTING", reason)
@@ -111,26 +138,40 @@ class RobotAgent:
 
     def _set_state(self, state: str, reason: str) -> None:
         previous, self.state = self.state, state
-        self.hw.set_motors_enabled(state == "READY")
+        self.hw.set_motors_enabled(self.motors_allowed)
         self._publish_state(None if previous == state else previous, reason)
 
     def _advance_boot(self) -> None:
         if self._booted_at is None:
             return
+        if self.boot_hangs:
+            return  # simulated: the controller never finishes booting (SortieFaults.boot_hangs)
         elapsed = self.now - self._booted_at + EPS
-        if self.state == "BOOTING" and elapsed >= SELF_CHECK_AT_S:
+        c = self.config
+        if self.state == "BOOTING" and elapsed >= c.boot_s:
             self._set_state("SELF_CHECK", "boot complete")
-        if self.state == "SELF_CHECK" and elapsed >= READY_AT_S:
+        if self.state == "SELF_CHECK" and elapsed >= c.boot_s + c.self_check_s:
+            self.self_checked = True
+            if c.ready_needs_link and not self.transport.status().connected:
+                return  # waiting for the broker
             self._booted_at = None
-            self._set_state("READY", "self check passed")
+            self._set_state("READY", "self check passed" + (", connected to the broker" if c.ready_needs_link else ""))
+
+    boot_hangs = False
 
     # ---- control loop ------------------------------------------------------
     def control(self, now: float) -> None:
         """Choose the velocity for the next tick."""
         self.now = now
         self._advance_boot()
+        if self.sortie:
+            pose = self.hw.read_pose()
+            moving = self.movement != "stationary" or self.hw.read_velocity() != (0.0, 0.0)
+            self.sortie.tick(now, self.dock_inputs, (pose.x_m, pose.y_m, pose.yaw_rad), moving)
         if self.mission:
             self.mission.track(self.hw.read_distance())
+        if self.scout and self.scout.drive(now):
+            return
         if not self.active:
             self._drive_mission()
             return
@@ -169,7 +210,10 @@ class RobotAgent:
         """Publish whatever is due after the body has moved."""
         self.now = now
         if blocked := self.hw.blocked():
-            if self.active:
+            if self.scout and self.scout.phase:
+                self.publish_event("MOTION_BLOCKED", "warning", blocked)
+                self.scout.blocked(blocked)
+            elif self.active:
                 self.publish_event("MOTION_BLOCKED", "warning", blocked)
                 self._finish_active("failed", "execution_error", blocked)
             elif self.mission and self.mission.running:
@@ -185,6 +229,8 @@ class RobotAgent:
             self.publish_motion()
         if self.mission and self._is_due("mission", MISSION_PERIOD_S):
             self.publish_mission(droppable=True)
+        if self.sortie and self._is_due("sortie", MISSION_PERIOD_S):
+            self.publish_sortie(droppable=True)
 
     def _is_due(self, key: str, period: float) -> bool:
         if self.now + EPS < self._due[key]:
@@ -275,6 +321,15 @@ class RobotAgent:
             return "expired", f"age {age_ms:.0f} ms, limit {message['ttl_ms']} ms"
         if message["type"] == "command":
             return "unsafe_state", f"{name} is not implemented yet"
+        if name in SCOUT_COMMANDS:
+            if not self.scout:
+                return "unsafe_state", f"{self.robot_id} is not a docked scout in this profile"
+            return self.scout.refusal(message["sender_id"], name)
+        if self.scout and name == "MISSION_START" and message["sender_id"] != "R01":
+            return "unauthorized", "in Operational Rescue, Sfaroot's missions come through Jaafar"
+        if self.sortie and self.sortie.holds_position and name in ("MOVE", "GO_TO", "MISSION_START", "MISSION_RESUME"):
+            return "unsafe_state", (f"Jaafar holds its position while the sortie is {self.sortie.state}: "
+                                    "its bay is Sfaroot's rendezvous point")
         if not finite(params):
             return "invalid", "parameters must be finite numbers"
         if name == "SET_SPEED" and params["speed_mps"] > self.config.max_speed_mps:
@@ -291,8 +346,8 @@ class RobotAgent:
         if name == "RENEW_LEASE" and (not self.active or self.active["name"] != "MOVE"
                                       or self.active["command_id"] != params["move_command_id"]):
             return "unsafe_state", "that movement is no longer active"
-        if name in ("MOVE", "GO_TO", "MISSION_START", "MISSION_RESUME") and self.state != "READY":
-            return "unsafe_state", f"robot is {self.state}"
+        if name in ("MOVE", "GO_TO", "MISSION_START", "MISSION_RESUME") and self.state != self.free_state:
+            return "unsafe_state", f"robot is {self.state}" + (", not out of the bay" if self.scout else "")
         return None, ""
 
     def _inside(self, x_m: float, y_m: float) -> bool:
@@ -353,7 +408,12 @@ class RobotAgent:
         self.publish_mission()
 
     def _execute(self, kind: str, command_id: str, name: str, params: dict) -> None:
+        if name in SCOUT_COMMANDS:
+            self.scout.execute(kind, command_id, name, params)
+            return
         if name in STOPS:
+            if self.scout:
+                self.scout.cancel(f"cancelled by {name}")
             self._cancel_active("stopped", f"cancelled by {name}")
             self.hw.stop()
             if self.mission and self.mission.running:
@@ -398,6 +458,8 @@ class RobotAgent:
             return
         self.link_lost = not connected
         if self.link_lost:
+            if self.scout:
+                self.scout.cancel("link to the broker lost")
             self._cancel_active("stopped", "link to the broker lost")
             if self.mission and self.mission.running:
                 self.mission.pause(self.now, "paused: link to the broker lost")
@@ -407,11 +469,20 @@ class RobotAgent:
             self.publish_mission()
             self.publish_event("LINK_RESTORED", "info", "connected to the broker again")
 
+    def recalled(self, why: str) -> None:
+        """A scout told to return: whatever it was doing ends here, visibly."""
+        self._cancel_active("superseded", why)
+        if self.mission and not self.mission.final:
+            self.mission.cancel(self.now, why)
+            self._mission_changed()
+
     def _observe(self, message: dict) -> None:
         """A valid message from another identity that is not a command for this robot."""
         sender, payload, kind = message["sender_id"], message["payload"], message["type"]
         if sender == self.robot_id:
             return
+        if self.sortie and sender == "R02":
+            self.sortie.observe(kind, payload, message["session_id"])
         if kind != "sim.presence":  # presence may be an old retained will
             self.peers[sender] = {"session_id": message["session_id"], "seen": time.monotonic()}
         elif not payload["online"]:
@@ -488,24 +559,31 @@ class RobotAgent:
         The other robot decides: it checks the command like any other and may refuse, for example
         because it is busy. Jaafar never touches its position.
         """
-        peer = self.peers.get(robot)
-        if not peer:
-            return {"sent": False, "detail": f"{robot} has not been heard on the network"}
-        command_id = str(uuid.uuid4())
-        message = self.builder.build("sim.command", {
-            "command_id": command_id, "target": robot, "name": "MISSION_START",
-            "params": {"plan_id": plan_id, "waypoints": waypoints, "replace": False}},
-            stream=f"command.{robot}", session_id=peer["session_id"], ttl_ms=COMMAND_TTL_MS)
-        if errors := validate(message):
-            return {"sent": False, "detail": errors[0][:200]}
-        sent = self.transport.publish(topic(self.builder.mission_id, robot, "command"),
-                                      json.dumps(message, separators=(",", ":")).encode(),
-                                      expiry_s=COMMAND_TTL_MS / 1000)
-        if not sent:
-            return {"sent": False, "detail": "not connected to the broker"}
+        try:
+            command_id = self.peer_command(robot, "MISSION_START",
+                                           {"plan_id": plan_id, "waypoints": waypoints, "replace": False})
+        except SortieError as error:
+            return {"sent": False, "detail": str(error)}
         self.assignment = {"robot": robot, "plan_id": plan_id, "command_id": command_id, "state": "sent"}
         self.publish_event("SCOUT_ASSIGNED", "info", f"{robot}: {len(waypoints)} waypoints, mission {plan_id[:8]}")
         return {"sent": True, "command_id": command_id}
+
+    def peer_command(self, robot: str, name: str, params: dict) -> str:
+        """Publish a command to another robot from this robot's own client. Returns its command ID."""
+        peer = self.peers.get(robot)
+        if not peer:
+            raise SortieError(f"{robot} has not been heard on the network")
+        command_id = str(uuid.uuid4())
+        message = self.builder.build("sim.command", {
+            "command_id": command_id, "target": robot, "name": name, "params": params},
+            stream=f"command.{robot}", session_id=peer["session_id"], ttl_ms=COMMAND_TTL_MS)
+        if errors := validate(message):
+            raise SortieError(errors[0][:200])
+        if not self.transport.publish(topic(self.builder.mission_id, robot, "command"),
+                                      json.dumps(message, separators=(",", ":")).encode(),
+                                      expiry_s=COMMAND_TTL_MS / 1000):
+            raise SortieError("not connected to the broker")
+        return command_id
 
     def _follow_assignment(self, kind: str, payload: dict) -> None:
         a = self.assignment
@@ -551,7 +629,7 @@ class RobotAgent:
         self._due["state"] = self.now + STATE_PERIOD_S
         self._send(self.builder.build("state.robot", {
             "state": self.state, "previous": previous, "reason": reason, "link_lost": self.link_lost,
-            "motors_enabled": self.state == "READY", "faults": []}))
+            "motors_enabled": self.motors_allowed, "faults": []}))
 
     def publish_heartbeat(self, uptime_s: float) -> None:
         self._send(self.builder.build("heartbeat", {
@@ -563,6 +641,16 @@ class RobotAgent:
         self._send(self.builder.build("telemetry.battery", {
             "soc_pct": round(b.soc_pct, 4), "voltage_v": round(b.voltage_v, 3),
             "current_a": b.current_a, "charging": b.charging}), droppable=True)
+
+    def publish_sortie(self, droppable: bool = False) -> None:
+        """Jaafar's sortie: the accepted v1 `state.sortie` on every change, and the simulator detail."""
+        s = self.sortie
+        self.builder.sortie_id = s.sortie_id
+        if s.state != self._sortie_published:
+            self._sortie_published = s.state
+            self._send(self.builder.build("state.sortie", s.contract_state()))
+        if self.hw.source == "simulated":
+            self._send(self.builder.build("sim.sortie", s.report()), droppable=droppable)
 
     def publish_mission(self, droppable: bool = False) -> None:
         """Changes are sent reliably; the once-a-second repeat may be dropped under load."""

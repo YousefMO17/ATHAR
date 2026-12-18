@@ -48,12 +48,55 @@ class BatteryModel(Strict):
     full_voltage_v: float = Field(12.0, gt=0, le=100)
 
 
+Profile = Literal["engineering_lab", "operational_rescue"]
+
+
+class SortieFaults(Strict):
+    """Simulated failures of the scout sortie (ATH-401). Each one is a simulator switch, labelled as such."""
+
+    wake_no_response: bool = False   # the WAKE pulse does not close Sfaroot's power rail
+    boot_hangs: bool = False         # Sfaroot's controller never leaves BOOTING
+    mqtt_refused: bool = False       # Sfaroot cannot connect to the broker
+    dock_sensor_fails: bool = False  # Jaafar's bay sensor never reports Sfaroot in place
+    storage_fails: bool = False      # Sfaroot cannot save its sortie record
+    halt_missing: bool = False       # Sfaroot never raises HALT_OK
+
+
+class SortieSetup(Strict):
+    """Mother rover and deployable scout (ATH-401, docs/SORTIE_LIFECYCLE.md).
+
+    Durations are simulation placeholders, not hardware figures: the real wake circuit, boot time
+    and docking mechanism are not designed yet (ARCHITECTURE section 5, P6)."""
+
+    profile: Profile = "engineering_lab"
+    wake_pulse_s: float = Field(0.2, gt=0, le=5)
+    boot_s: float = Field(1.0, gt=0, le=60)           # BOOTING: controller start
+    self_check_s: float = Field(0.5, gt=0, le=60)     # SELF_CHECK: simulated sensors
+    connect_timeout_s: float = Field(10.0, gt=0, le=120)  # wall clock: a real MQTT connection
+    wake_timeout_s: float = Field(90.0, gt=0, le=600)  # ARCHITECTURE 4.1 starting points
+    wake_retries: int = Field(2, ge=0, le=5)
+    prepare_timeout_s: float = Field(60.0, gt=0, le=600)
+    deploy_timeout_s: float = Field(60.0, gt=0, le=600)
+    recover_timeout_s: float = Field(120.0, gt=0, le=1200)
+    secure_timeout_s: float = Field(10.0, gt=0, le=120)
+    sync_timeout_s: float = Field(30.0, gt=0, le=600)
+    halt_timeout_s: float = Field(60.0, gt=0, le=600)
+    deploy_distance_m: float = Field(1.0, gt=0.3, le=5)  # straight out of the rear hatch
+    approach_distance_m: float = Field(1.0, gt=0.3, le=5)
+    hatch_speed_mps: float = Field(0.2, gt=0, le=1)      # leaving and entering the bay
+    dock_tolerance_m: float = Field(0.10, gt=0, le=1)
+    dock_tolerance_deg: float = Field(10.0, gt=0, le=45)
+    return_when_done: bool = True  # recall automatically once the scout's mission is completed
+    faults: SortieFaults = SortieFaults()
+
+
 class ScriptStep(Strict):
     """A command issued automatically at a simulated time."""
 
     at_s: float = Field(ge=0)
     robot: RobotId
-    command: Literal["MOVE", "SET_SPEED", "GO_TO", "STOP", "POWER_ON", "POWER_OFF", "MISSION_START"]
+    command: Literal["MOVE", "SET_SPEED", "GO_TO", "STOP", "POWER_ON", "POWER_OFF", "MISSION_START",
+                     "SCOUT_SORTIE"]  # SCOUT_SORTIE: a simulated trigger, Jaafar decides (ATH-401)
     params: dict = {}
 
 
@@ -68,6 +111,7 @@ class SimConfig(Strict):
     position_noise_m: float = Field(0.0, ge=0, le=0.5)
     battery: BatteryModel = BatteryModel()
     robots: dict[RobotId, RobotSetup]
+    sortie: SortieSetup = SortieSetup()
     script: Annotated[list[ScriptStep], Field(max_length=200)] = []
 
     @model_validator(mode="after")
@@ -77,9 +121,19 @@ class SimConfig(Strict):
         for robot_id, robot in self.robots.items():
             if not self.contains(robot.x_m, robot.y_m):
                 raise ValueError(f"{robot_id} starts outside the operating area")
+        if self.rescue:
+            if self.robots["R02"].powered:
+                raise ValueError("in Operational Rescue Sfaroot starts docked and powered off")
+            for step in self.script:
+                if step.robot == "R02" and step.command not in ("STOP",):
+                    raise ValueError("in Operational Rescue Sfaroot is reached only through Jaafar's sortie")
         if self.pose_rate_hz * self.dt_s > 1:
             raise ValueError("pose_rate_hz is faster than the simulation time step")
         return self
+
+    @property
+    def rescue(self) -> bool:
+        return self.sortie.profile == "operational_rescue"
 
     def contains(self, x_m: float, y_m: float) -> bool:
         return abs(x_m) <= self.area_width_m / 2 and abs(y_m) <= self.area_height_m / 2

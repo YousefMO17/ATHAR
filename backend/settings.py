@@ -53,6 +53,8 @@ class Preferences(BaseModel):
     dt_s: float = Field(0.05, ge=0.01, le=0.1)
     pose_rate_hz: float = Field(5.0, ge=0.5, le=10)
     battery_period_s: float = Field(1.0, ge=0.2, le=60)
+    # The experiment ATHAR opens at start-up. Operational Rescue is the proposed default (D-36).
+    start_scenario: str = Field("rescue_docked", pattern=r"^[a-z0-9_-]{1,40}$")
 
     def apply_to(self, config: SimConfig) -> SimConfig:
         shared = ("area_width_m", "area_height_m", "dt_s", "pose_rate_hz", "battery_period_s")

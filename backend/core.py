@@ -19,7 +19,8 @@ from backend.settings import VERSION, Deployment, PreferenceStore, Preferences
 from backend.supervisor import RobotRuntime, RuntimeFailure, Supervisor
 from communication.contracts import MessageBuilder, topic, utc_now, validate
 from communication.ipc import NAME as IPC_NAME
-from simulation.config import ROBOTS, Overrides, SimConfig
+from simulation import dock
+from simulation.config import ROBOTS, Overrides, SimConfig, SortieFaults
 from simulation.scenarios import BUILTIN, Scenario
 
 SPEEDS = (0.1, 10.0)
@@ -37,6 +38,9 @@ TRACE_ORDER = {"created": 0, "published": 1, "not_sent": 1.5, "seen_on_broker": 
 LAB_KINDS = ("ping", "status", "position", "battery", "notify")
 PROBE_LINKS = (("GS", "R01"), ("GS", "R02"), ("R01", "R02"))
 MONITOR_PERIOD_S = 1.0
+RESCUE_TICKS_PER_BATCH = 20  # the dock contacts are exchanged between batches: keep them short
+SORTIE_ACTIONS = ("prepare", "clear_plan", "wake", "deploy", "recall", "shutdown", "acknowledge")
+MISSION_EVENTS = ("SCOUT_ACCEPTED", "SCOUT_REFUSED", "SCOUT_COMPLETED", "SCOUT_CANCELLED", "SCOUT_FAILED")
 SERIES = 180  # points kept per link: three minutes at one probe per second
 
 log = logging.getLogger("athar.core")
@@ -64,7 +68,8 @@ class Core:
         self.run_state = "ready"  # ready, running, paused, finished
         self.speed = self.preferences.default_speed
         self.tick = 0
-        self.scenario: Scenario = BUILTIN[0]
+        self.scenario: Scenario = next((s for s in BUILTIN if s.id == self.preferences.start_scenario), BUILTIN[0])
+        self.sortie_faults = SortieFaults()  # simulated sortie failures in force (ATH-401)
         self.config: SimConfig = self.preferences.apply_to(self.scenario.config)
         self.experiment: dict = {}
         self._script: list = []
@@ -148,7 +153,8 @@ class Core:
     def _start_runtime(self, runtime: RobotRuntime) -> None:
         link = self.network
         runtime.start(self.preferences.mission_id,
-                      (link.endpoints[runtime.robot_id], link.robot_settings(runtime.robot_id)) if link else None)
+                      (link.endpoints[runtime.robot_id], link.robot_settings(runtime.robot_id)) if link else None,
+                      str(self.deployment.data_dir))
 
     def _need_network(self) -> NetworkLink:
         if not self.network:
@@ -165,6 +171,10 @@ class Core:
                 raise Refused(f"unknown request {kind}")
             if to == "GS" and kind in ("position", "battery"):
                 raise Refused("the ground station has no position or battery")
+            # A scout docked and off on purpose is not a link to measure. In the Engineering Lab a
+            # powered-off robot stays a measurable failure: the request is sent and times out.
+            if self.config.rescue and "R02" in (source, to) and self.supervisor["R02"].info.get("powered") is False:
+                raise Refused("Sfaroot is powered off in Jaafar's bay (expected); wake it first")
             entry = {"request_id": str(uuid.uuid4()), "from": source, "to": to, "kind": kind,
                      "outcome": "pending", "rtt_ms": None, "detail": "", "sent_at": utc_now(),
                      "_since": time.perf_counter(), "trace": [], "stopped_at": None}
@@ -352,10 +362,18 @@ class Core:
         if self.probing and now - self._probe_at >= self.probe_period_s:
             self._probe_at = now
             for source, to in PROBE_LINKS:
+                if self._link_off(source, to):
+                    continue  # suspended: a docked, powered-off scout is not a failed link
                 try:
                     self.lab_request(source, to, "ping", probe=True)
                 except Refused:
-                    pass  # a powered-off sender cannot probe; its link shows no new samples
+                    pass
+
+    def _link_off(self, source: str, to: str) -> str | None:
+        """Why a link is not applicable now, or None: only a scout docked and off on purpose."""
+        if self.config.rescue and "R02" in (source, to) and self.supervisor["R02"].info.get("powered") is False:
+            return "Sfaroot is powered off in Jaafar's bay (expected)"
+        return None
 
     def set_faults(self, robot_id: str, values: dict) -> dict:
         """Application-level faults inside one robot's MQTT client. See communication/faults.py."""
@@ -386,7 +404,8 @@ class Core:
             ordered = sorted(rtts)
             jitter = (sum(abs(a - b) for a, b in zip(rtts, rtts[1:])) / (len(rtts) - 1)) if len(rtts) > 1 else None
             links.append({
-                "link": f"{source}→{to}", "probes": len(done), "answered": len(rtts),
+                "link": f"{source}→{to}", "not_applicable": self._link_off(source, to),
+                "probes": len(done), "answered": len(rtts),
                 "unanswered": len(done) - len(rtts),
                 "unanswered_pct": round(100 * (len(done) - len(rtts)) / len(done), 1) if done else None,
                 "last_ms": rtts[-1] if rtts else None, "min_ms": ordered[0] if ordered else None,
@@ -417,7 +436,10 @@ class Core:
             else:
                 runtime = self.supervisor[identity]
                 connected = runtime.info.get("transport", {}).get("connected") if link and runtime.running else None
+            off = identity != "GS" and self.supervisor[identity].info.get("powered") is False
             clients.append({"identity": identity, "client_id": f"athar-{identity.lower()}",
+                            "expected_off": off and identity == "R02" and self.config.rescue,
+                            "powered_off": off,
                             "username": f"athar-{identity.lower()}", "connected": connected,
                             "presence": presence.get("online"), "presence_reason": presence.get("reason"),
                             "presence_at": presence.get("at")})
@@ -528,7 +550,7 @@ class Core:
         """Step both robots together. Batches end exactly where a scripted command is due."""
         while ticks > 0 and self.run_state != "finished":
             self._run_due_script()
-            batch = min(ticks, MAX_TICKS_PER_BATCH)
+            batch = min(ticks, RESCUE_TICKS_PER_BATCH if self.config.rescue else MAX_TICKS_PER_BATCH)
             if self._script:
                 batch = min(batch, self._due_tick(self._script[0]) - self.tick)
             if self._last_tick is not None:
@@ -545,9 +567,13 @@ class Core:
 
     def _step_robots(self, ticks: int) -> None:
         waiting: list[RobotRuntime] = []
+        worlds = {}
+        r01, r02 = self.supervisor["R01"], self.supervisor["R02"]
+        if self.config.rescue and r01.running and r02.running:
+            worlds["R01"], worlds["R02"] = dock.world(self.config, self.sortie_faults, r01.info, r02.info)
         for runtime in self.supervisor.running():
             try:
-                runtime.send("step", ticks=ticks,
+                runtime.send("step", ticks=ticks, world=worlds.get(runtime.robot_id),
                              commands_sent=runtime.transport.status().sent)
                 waiting.append(runtime)
             except RuntimeFailure as failure:
@@ -563,8 +589,68 @@ class Core:
             step = self._script.pop(0)
             if step.command.startswith("POWER_"):
                 self.set_power(step.robot, step.command == "POWER_ON", origin="scenario")
+            elif step.command == "SCOUT_SORTIE":
+                self._scripted_sortie(dict(step.params))
             else:
                 self.send_command(step.robot, step.command, dict(step.params), origin="scenario")
+
+    # ======================== scout sortie (ATH-401) ========================
+    def sortie_action(self, action: str, params: dict | None = None) -> dict:
+        """An operator request for the sortie. Jaafar decides and acts; Core only passes it on."""
+        with self._lock:
+            if action not in SORTIE_ACTIONS:
+                raise Refused(f"unknown sortie action {action}")
+            if not self.config.rescue:
+                raise Refused("the scout sortie exists only in the Operational Rescue profile")
+            self._need_network()
+            runtime = self.supervisor["R01"]
+            if not runtime.running or not runtime.info.get("powered"):
+                raise Refused("Jaafar is not running")
+            try:
+                answer = self._guard(runtime, lambda: runtime.request("sortie", action=action, params=params or {}))
+            except ValueError as error:
+                raise Refused(str(error)) from error
+            if not answer:
+                raise Refused(runtime.error or "R01 process failed")
+            self._receive_from(runtime)
+            self.experiment["interventions"] += 1
+            return answer["sortie"]
+
+    def set_sortie_faults(self, faults: SortieFaults) -> dict:
+        with self._lock:
+            self.sortie_faults = faults
+            scout = self.supervisor["R02"]
+            if self.config.rescue and scout.running:  # now, not at the next step: a command may arrive first
+                self._guard(scout, lambda: scout.request("sortie_faults", faults=faults.model_dump()))
+            on = [name for name, value in faults.model_dump().items() if value]
+            self._event("SORTIE_FAULTS", "warning" if on else "info",
+                        "simulated: " + (", ".join(on) if on else "no sortie faults"))
+            return faults.model_dump()
+
+    def _scripted_sortie(self, params: dict) -> None:
+        trigger = {"narrow_passage": "narrow passage ahead of Jaafar",
+                   "difficult_area": "area too difficult for Jaafar"}.get(params.get("trigger"), "scenario request")
+        self._event("SIMULATED_TRIGGER", "info", f"simulated {trigger}: Jaafar requests a scout sortie")
+        try:
+            if params.get("waypoints"):
+                self.sortie_action("prepare", {"waypoints": params["waypoints"], "auto_deploy": True})
+            self.sortie_action("wake", {"trigger": f"simulated {trigger}"})
+        except Refused as refusal:
+            self._event("SORTIE_NOT_STARTED", "warning", str(refusal))
+
+    def sortie_view(self) -> dict | None:
+        """The sortie as Jaafar reports it over the network, and where a docked Sfaroot is drawn."""
+        if not self.config.rescue:
+            return None
+        record = self.records["R01"]
+        detail, contract = record.payload("sim.sortie"), record.payload("state.sortie")
+        docked_pose = None
+        if detail and detail["lock"] == "engaged" and (pose := record.payload("telemetry.pose")):
+            p = pose["pose"]  # derived from Jaafar's own telemetry, not from the scout
+            docked_pose = {"x_m": p["x_m"], "y_m": p["y_m"], "yaw_rad": p["yaw_rad"]}
+        return {"profile": "operational_rescue", "report": detail, "contract": contract,
+                "report_age_s": record._age("sim.sortie"), "docked_pose": docked_pose,
+                "faults": self.sortie_faults.model_dump(), "setup": self.config.sortie.model_dump(exclude={"faults"})}
 
     # ======================== experiments and scenarios =====================
     def scenarios(self) -> list[Scenario]:
@@ -628,6 +714,7 @@ class Core:
                 record.update(status="unknown", finished_at=utc_now(),
                               reason="experiment reset before the robot reported an end")
         self.run_state, self.tick, self._budget = "ready", 0, 0.0
+        self.sortie_faults = self.config.sortie.faults
         self._script = sorted(self.config.script, key=lambda s: s.at_s)
         now = datetime.now(timezone.utc)
         self.experiment = {
@@ -818,6 +905,9 @@ class Core:
             return
         if peer_to:
             self._log_message("peer", robot_id, peer_to, route, message, [], len(raw))
+            payload = message["payload"]
+            if message["type"] == "sim.command" and payload["name"] == "MISSION_START":
+                self._open_history(payload["params"], peer_to, robot_id, payload["command_id"])
             self._record("messages", message)
             if peer_to == "GS":
                 self._answer_lab(runtime, message)
@@ -857,6 +947,8 @@ class Core:
 
     # ---- mission history ---------------------------------------------------
     def _open_history(self, params: dict, robot: str, coordinator: str, command_id: str) -> None:
+        if params["plan_id"] in self.mission_history:
+            return  # already opened, from the peer message or the request
         waypoints = params.get("waypoints", [])
         self.mission_history[params["plan_id"]] = {
             "plan_id": params["plan_id"], "assignment_id": command_id, "coordinator": coordinator,
@@ -892,7 +984,7 @@ class Core:
                     record["finished_at"] = utc_now()
         elif kind == "event" and robot_id == "R01" and payload["code"].startswith("SCOUT_"):
             record = next((r for r in reversed(self.mission_history.values()) if r["coordinator"] == "R01"), None)
-            if record and payload["code"] != "SCOUT_ASSIGNED":
+            if record and payload["code"] in MISSION_EVENTS:
                 record["coordinator_informed"] = {"code": payload["code"], "at": utc_now()}
 
     def _log_message(self, direction: str, source: str, destination: str, route: str,
@@ -1000,6 +1092,8 @@ class Core:
         with self._lock:
             robots = [self.records[r].view(self.supervisor[r], self.config.robots[r],
                                            self.preferences.stale_after_s) for r in ROBOTS]
+            for robot in robots:  # docked and switched off on purpose is a healthy condition (ATH-401)
+                robot["expected_off"] = self.config.rescue and robot["id"] == "R02" and robot["power"] == "off"
             recording = self.recorder.active
             return {
                 "mode": "simulation",
@@ -1017,6 +1111,8 @@ class Core:
                 "commands": [{k: v for k, v in c.items() if k != "_sent_at"}
                              for c in self.commands.values() if c["name"] != "RENEW_LEASE"][-40:],
                 "history": list(self.history),
+                "profile": self.config.sortie.profile,
+                "sortie": self.sortie_view(),
                 "network": self.network_view(),
                 "recording": {k: recording[k] for k in ("id", "started_at", "size_bytes", "counts")}
                              if recording else None,

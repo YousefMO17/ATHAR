@@ -12,7 +12,7 @@ import { changes } from "./pages/Telemetry";
 import { FUTURE } from "./pages/FutureModule";
 import { linkHealth } from "./pages/Communication";
 import { applyUpdate, notify, setDisconnected } from "./store";
-import type { LinkStats, MissionReport, Robot, RobotId, Sample, State } from "./types";
+import type { LinkStats, MissionReport, Robot, RobotId, Sample, SortieReport, State } from "./types";
 
 const robot = (id: RobotId, change: Partial<Robot> = {}): Robot => ({
   id, name: id === "R01" ? "Jaafar" : "Sfaroot", role: "rover", source: "simulated",
@@ -391,4 +391,56 @@ test("fault testing applies values to one robot and needs two clicks to cut a li
   expect(requests.length).toBe(count);
   fireEvent.click(within(form).getByRole("button", { name: /Confirm: R02 leaves the broker/ }));
   await waitFor(() => expect(requests.at(-1)?.body).toMatchObject({ link_down: true }));
+});
+
+const sortieReport = (change: Partial<SortieReport> = {}): SortieReport => ({
+  sim_time_s: 3, profile: "operational_rescue", sortie_id: null, state: "DOCKED_OFF", stage: "docked_off",
+  reason: "sortie closed; Sfaroot docked and powered off", attempt: 0,
+  scout: { power_good: false, halt_ok: false, link: "off", robot_state: null, session_id: null },
+  lock: "engaged", in_bay: true, bay: { x_m: -6, y_m: 0, yaw_rad: 0 }, exit: null, prepared: [], plan_id: null,
+  auto_deploy: false, stages: [],
+  blocked: { prepare: null, clear_plan: "no mission is prepared", wake: null, deploy: "wake Sfaroot first",
+             recall: "Sfaroot is not out of the bay", shutdown: "only after a failed save", acknowledge: "there is no fault to acknowledge" },
+  ...change,
+});
+
+const rescue = (report: SortieReport): Partial<State> => ({
+  profile: "operational_rescue",
+  sortie: { profile: "operational_rescue", report, report_age_s: 0.2, docked_pose: { x_m: -6, y_m: 0, yaw_rad: 0 },
+            faults: { storage_fails: false }, setup: {} },
+});
+
+test("a docked, powered-off scout is shown inside Jaafar, is not a problem, and only Jaafar's allowed actions are enabled", async () => {
+  answer = () => [200, sortieReport()];
+  const scout = robot("R02", { power: "off", data: "off", expected_off: true, state: null });
+  show("scout", [robot("R01", { pose: { x_m: -6, y_m: 0, yaw_rad: 0 } }), scout], rescue(sortieReport()));
+  expect(screen.getByTestId("sortie-state").textContent).toBe("DOCKED_OFF");
+  expect(screen.getByTestId("marker-R02-docked")).toBeTruthy();
+  expect(screen.queryByTestId("marker-R02")).toBeNull(); // not drawn from its stale own pose
+  expect((screen.getByTestId("sortie-deploy") as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getAllByText("wake Sfaroot first").length).toBeGreaterThan(0);
+  expect(problems(state([robot("R01"), scout]), true)).toEqual([]);
+  fireEvent.click(screen.getByTestId("sortie-wake"));
+  await waitFor(() => expect(requests.at(-1)?.path).toBe("/api/sortie/wake"));
+});
+
+test("the timeline marks only reported stages and shows a fault", () => {
+  const report = sortieReport({
+    state: "SYNC_INCOMPLETE", stage: "fault", reason: "Sfaroot did not save its data",
+    stages: [{ stage: "wake_pulse", sim_time_s: 1 }, { stage: "booting", sim_time_s: 1.2 }],
+    blocked: { ...sortieReport().blocked, acknowledge: null, shutdown: null },
+  });
+  show("scout", [robot("R01"), robot("R02")], rescue(report));
+  const items = within(screen.getByTestId("sortie-timeline")).getAllByRole("listitem");
+  const done = items.filter((li) => li.className === "done").map((li) => li.dataset.stage);
+  expect(done).toEqual(["wake_pulse", "booting"]);
+  expect(items.at(-1)!.textContent).toContain("SYNC_INCOMPLETE");
+  expect(screen.getByRole("button", { name: "Acknowledge fault" })).toBeTruthy();
+});
+
+test("the Engineering Lab offers a confirmed switch to Operational Rescue", async () => {
+  show("scout");
+  fireEvent.click(screen.getByRole("button", { name: "Switch to Operational Rescue" }));
+  fireEvent.click(screen.getByRole("button", { name: /Confirm: start a new experiment/ }));
+  await waitFor(() => expect(requests.at(-1)?.body).toEqual({ scenario_id: "rescue_docked" }));
 });

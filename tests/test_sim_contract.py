@@ -1,4 +1,4 @@
-"""Checks the simulator extension schema (sim-1.2) against its valid and invalid examples."""
+"""Checks the simulator extension schema (sim-1.3) against its valid and invalid examples."""
 import json
 from pathlib import Path
 
@@ -19,7 +19,10 @@ EXPECTED_ERROR = {
     "mission_report_from_gs": "'GS' is not one of ['R01', 'R02']",
     "mission_unknown_state": "payload/mission",
     "old_sim_version": "unknown schema_version 'sim-1.0'",
+    "scout_deploy_to_r01": "'R02' was expected",
+    "scout_shutdown_without_reason": "'reason' is a required property",
     "skip_without_waypoint": "'waypoint_id' is a required property",
+    "sortie_report_from_gs": "sender_id: 'R01' was expected",
     "start_without_replace": "'replace' is a required property",
     "start_without_waypoints": "should be non-empty",
     "waypoint_id_with_space": "does not match",

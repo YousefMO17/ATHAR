@@ -15,8 +15,8 @@ export function Diagnostics({ state, connected }: PageProps) {
       `${r.name} process`, r.process.status === "running" ? "good" : "bad", r.process.status,
       r.process.error ?? `PID ${r.process.pid}, robot powered ${r.power}, ${r.process.restarts} restarts`]),
     ...state.robots.map((r): [string, Tone, string, string] => [
-      `${r.name} link (${d.transport === "mqtt" ? "MQTT" : "IPC"})`, r.transport?.robot?.connected ? "good" : "bad",
-      r.transport?.robot?.connected ? "Connected" : "Not connected",
+      `${r.name} link (${d.transport === "mqtt" ? "MQTT" : "IPC"})`, r.transport?.robot?.connected ? "good" : r.expected_off ? "idle" : "bad",
+      r.transport?.robot?.connected ? "Connected" : r.expected_off ? "Off: docked in Jaafar (expected)" : "Not connected",
       r.transport ? `${d.transport}: Core received ${r.transport.core.received}, sent ${r.transport.core.sent}; ${d.transport === "mqtt" ? `robot publishes refused while offline ${r.transport.robot?.dropped ?? 0}, reconnects ${r.transport.robot?.reconnects ?? 0}` : `dropped from full queues ${r.transport.core.dropped + (r.transport.robot?.dropped ?? 0)}`}` : "No link"]),
     ["MQTT broker", d.transport === "mqtt" ? (state.network.broker?.state === "running" ? "good" : "bad") : state.network.requested === "mqtt" ? "bad" : "idle",
       d.transport === "mqtt" ? state.network.broker?.state ?? "unknown" : state.network.requested === "mqtt" ? "Unavailable" : "Off",

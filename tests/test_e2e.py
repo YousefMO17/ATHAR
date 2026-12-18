@@ -34,8 +34,11 @@ def free_port() -> int:
 @pytest.fixture(scope="module")
 def running(tmp_path_factory):
     port = free_port()
+    data_dir = tmp_path_factory.mktemp("athar")
+    # These tests drive both robots directly: Engineering Lab (Operational Rescue has its own tests)
+    (data_dir / "settings.json").write_text('{"start_scenario": "stationary"}', encoding="utf-8")
     env = {**os.environ, "ATHAR_PORT": str(port), "ATHAR_BROKER_PORT": str(free_port()),
-           "ATHAR_DATA_DIR": str(tmp_path_factory.mktemp("athar"))}
+           "ATHAR_DATA_DIR": str(data_dir)}
     started = launcher(env, "start", "--no-browser")
     assert started.returncode == 0, started.stderr
     yield f"http://127.0.0.1:{port}", env
@@ -484,7 +487,7 @@ def test_a_crashed_robot_is_visible_and_can_be_restarted(page):
 def test_layout_has_no_horizontal_overflow(page):
     for width, height in ((1366, 768), (1920, 1080)):
         page.set_viewport_size({"width": width, "height": height})
-        for link in page.get_by_role("navigation").get_by_role("link").all()[1:13]:
+        for link in page.get_by_role("navigation").get_by_role("link").all()[1:14]:
             link.click()
             page.wait_for_timeout(150)
             # A scrollbar appearing while the page first draws can stick out for a frame; what the
@@ -515,6 +518,48 @@ def test_layout_has_no_horizontal_overflow(page):
         page.wait_for_timeout(200)
         area = page.get_by_test_id("map-area").bounding_box()
         assert area["y"] > 60 and area["y"] + area["height"] < height, "the whole area must be visible"
+
+
+def sortie_reaches(page, state, timeout_s=30):
+    """Wait for Jaafar's reported sortie state; on failure say where it stopped and why."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        view = api(page, "/state")
+        report = (view.get("sortie") or {}).get("report") or {}
+        if report.get("state") == state:
+            page.get_by_test_id("sortie-state").get_by_text(state).wait_for()
+            return
+        time.sleep(0.2)
+    events = [f"{e['code']}: {e['detail'][:90]}" for e in view["events"][-8:]]
+    raise AssertionError(f"sortie {report.get('state')} ({report.get('reason')}), not {state}; "
+                         f"sim {view['simulation']['state']} at {view['simulation']['speed']}x; {events}")
+
+
+def test_scout_sortie_from_the_dashboard(page):
+    """ATH-401: switch to Operational Rescue, see the docked scout, wake and deploy it through Jaafar."""
+    open_page(page, "Scout Operations")
+    page.get_by_role("button", name="Switch to Operational Rescue").click()
+    page.get_by_role("button", name="Confirm: start a new experiment with Sfaroot docked").click()
+    page.get_by_test_id("sortie-state").get_by_text("DOCKED_OFF").wait_for()
+    page.get_by_test_id("marker-R02-docked").wait_for()
+    assert page.get_by_test_id("scout-link").inner_text() == "off"
+    assert page.get_by_test_id("sortie-deploy").is_disabled()
+    page.get_by_text("wake Sfaroot first").first.wait_for()
+    shot(page, "scout-docked")
+    post(page, "/simulation/run")
+    page.get_by_test_id("sortie-wake").click()
+    sortie_reaches(page, "PREPARING")
+    page.get_by_test_id("sortie-deploy").click()
+    sortie_reaches(page, "COOPERATING")
+    assert page.get_by_test_id("marker-R02-docked").count() == 0  # out of the bay: drawn from its own pose
+    shot(page, "scout-deployed")
+    page.get_by_role("button", name="STOP ALL").click()
+    until(lambda: robot(page, "R02")["state"] == "EXPLORING" and robot(page, "R02")["linear_mps"] == 0)
+    page.get_by_test_id("sortie-recall").click()
+    sortie_reaches(page, "DOCKED_OFF", 120)
+    page.get_by_test_id("marker-R02-docked").wait_for()
+    post(page, "/simulation/pause")
+    post(page, "/experiment", {"scenario_id": "stationary"})
 
 
 def test_shut_down_button_stops_every_process(running, page):

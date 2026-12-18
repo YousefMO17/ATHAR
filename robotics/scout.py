@@ -1,0 +1,196 @@
+"""Sfaroot's scout role (ATH-401): its own side of a sortie, ARCHITECTURE section 4.2.
+
+`OFF` → `BOOTING` → `SELF_CHECK` → `READY` → `DEPLOYING` → `EXPLORING` → `RETURNING` → `DOCKING` →
+`SECURED` → `SYNCING` → `HALTING` → `OFF`
+
+Sfaroot decides for itself: it accepts the three sortie commands only from Jaafar, only in the right
+state, and it never declares itself docked; Jaafar's bay sensor does that. While the lock is engaged
+its motors stay disabled (interlock I-4). It reports `HALT_OK` only after its sortie record is saved,
+then releases its own power rail.
+
+The motions are simulator motions in free space: straight out of the rear hatch, a straight-line
+return to the docking approach, a turn, and straight in. They are not obstacle-aware routes.
+"""
+import math
+import time
+
+from robotics.hardware import wrap_angle
+from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
+
+SCOUT_COMMANDS = ("SCOUT_DEPLOY", "SCOUT_RETURN", "SCOUT_SHUTDOWN")
+ALIGNED_RAD = math.radians(2)
+IN_BAY_M = ARRIVAL_TOLERANCE_M  # where the scout stops; the bay sensor tolerance is wider
+
+
+class ScoutRole:
+    def __init__(self, agent, setup, store):
+        self.agent, self.setup, self.store = agent, setup, store
+        self.lock = True  # dock contact: Jaafar's lock holds the scout
+        self.phase: str | None = None  # deploying, returning, aligning, docking
+        self.command: tuple[str, str, str] | None = None  # (kind, command_id, name) being executed
+        self.rendezvous: tuple[float, float, float] | None = None
+        self.exit: tuple[float, float] | None = None
+        self.approach: tuple[float, float] | None = None
+        self.bay: tuple[float, float, float] | None = None
+        self.halt_ok = False
+        self.halted = False  # the rail is released; the process powers the robot off
+        self.halt_blocked = False  # simulated: HALT_OK never raised (SortieFaults.halt_missing)
+        self.deployed_at: float | None = None
+
+    # ---- dock contacts --------------------------------------------------------
+    def io(self) -> dict:
+        a = self.agent
+        return {"pwr_hold": True, "boot_ok": a.self_checked, "halt_ok": self.halt_ok}
+
+    def set_lock(self, engaged: bool) -> None:
+        if engaged == self.lock:
+            return
+        self.lock = engaged
+        a = self.agent
+        a.hw.set_motors_enabled(a.motors_allowed)
+        if engaged and a.state == "DOCKING":
+            a._set_state("SECURED", "lock engaged; motors disabled (I-4)")
+
+    # ---- commands ---------------------------------------------------------------
+    def refusal(self, sender: str, name: str) -> tuple[str | None, str]:
+        state = self.agent.state
+        if sender != "R01":
+            return "unauthorized", f"only Jaafar may send {name}"
+        if self.phase or (self.command and name != "SCOUT_SHUTDOWN"):
+            return "unsafe_state", f"{self.command[2] if self.command else 'a scout motion'} is in progress"
+        if name == "SCOUT_DEPLOY" and state != "READY":
+            return "unsafe_state", f"deployment needs READY in the bay, Sfaroot is {state}"
+        if name == "SCOUT_RETURN" and state not in ("EXPLORING", "DEPLOYING", "RETURNING", "DOCKING"):
+            return "unsafe_state", f"Sfaroot is {state}, not out of the bay"
+        if name == "SCOUT_SHUTDOWN":
+            if state not in ("SECURED", "READY", "SYNCING"):
+                return "unsafe_state", f"shutdown needs Sfaroot secured in the bay, it is {state}"
+            if self.agent.hw.read_velocity() != (0.0, 0.0):
+                return "unsafe_state", "Sfaroot is moving"
+        return None, ""
+
+    def execute(self, kind: str, command_id: str, name: str, params: dict) -> None:
+        a = self.agent
+        self.command = (kind, command_id, name)
+        a._ack(kind, command_id, "accepted")
+        if name == "SCOUT_DEPLOY":
+            r = params["rendezvous"]
+            self.rendezvous = (r["x_m"], r["y_m"], r["yaw_rad"])
+            self.exit = (params["exit"]["x_m"], params["exit"]["y_m"])
+            a.builder.sortie_id = params["sortie_id"]
+            self.phase = "deploying"
+            a._set_state("DEPLOYING", "leaving the bay through the rear hatch")
+            a._ack(kind, command_id, "executing")
+        elif name == "SCOUT_RETURN":
+            b = params["bay"]
+            self.bay = (b["x_m"], b["y_m"], b["yaw_rad"])
+            self.approach = (params["approach"]["x_m"], params["approach"]["y_m"])
+            a.recalled("recalled by Jaafar")
+            self.phase = "returning"
+            a._set_state("RETURNING", "recalled by Jaafar")
+            a._ack(kind, command_id, "executing")
+        else:
+            self._shutdown(kind, command_id, params)
+        a.publish_motion()
+
+    def _shutdown(self, kind: str, command_id: str, params: dict) -> None:
+        a = self.agent
+        a._set_state("SYNCING", f"saving the sortie record: {params['reason']}")
+        record = {
+            "sortie_id": params["sortie_id"], "robot_id": a.robot_id, "session_id": a.builder.session_id,
+            "deployed_at_sim_s": self.deployed_at, "saved_at_sim_s": round(a.now, 3),
+            "reason": params["reason"], "distance_m": round(a.hw.read_distance(), 4),
+            "battery_pct": round(a.hw.read_battery().soc_pct, 3),
+            "mission": a.mission.as_dict() if a.mission else None, "source": a.hw.source,
+        }
+        try:
+            path = self.store.save(record)
+        except OSError as error:
+            self.command = None
+            a._set_state("SECURED" if self.lock else "READY", f"sortie record not saved: {error}")
+            a._ack(kind, command_id, "failed", "execution_error", f"sortie record not saved: {error}")
+            a.publish_event("SCOUT_DATA_NOT_SAVED", "critical", f"{error}; Sfaroot keeps running and keeps its data")
+            return
+        self.command = None
+        a._ack(kind, command_id, "completed", None, f"sortie record saved ({path.name})")
+        a._set_state("HALTING", "data saved; halting")
+        a.publish_event("SCOUT_HALTING", "info", "sortie record saved; releasing the power rail after HALT_OK")
+        if not self.halt_blocked:
+            self.halt_ok = True
+            self.halted = True
+
+    def cancel(self, why: str) -> None:
+        """STOP or link loss: stop the scout motion where it is. Nothing resumes by itself."""
+        if not self.phase:
+            return
+        kind, command_id, name = self.command
+        self.phase, self.command = None, None
+        self.agent.hw.stop()
+        self.agent._ack(kind, command_id, "cancelled", "stopped", why)
+        self.agent.publish_motion()
+
+    # ---- motion -----------------------------------------------------------------
+    @property
+    def target(self) -> tuple[float, float] | None:
+        if self.phase == "deploying":
+            return self.exit
+        if self.phase == "returning":
+            return self.approach
+        if self.phase in ("aligning", "docking"):
+            return self.bay[:2]
+        return None
+
+    def drive(self, now: float) -> bool:
+        """Set the velocity for a scout motion. False when no scout motion is active."""
+        a, s = self.agent, self.setup
+        if not self.phase:
+            return False
+        pose = a.hw.read_pose()
+        if self.phase == "deploying" and self.lock:
+            a.hw.stop()  # accepted; the drive stays disabled until Jaafar's lock opens (I-4)
+        elif self.phase == "deploying":
+            out = math.hypot(pose.x_m - self.rendezvous[0], pose.y_m - self.rendezvous[1])
+            if out >= s.deploy_distance_m - 0.01:
+                a.hw.stop()
+                self.phase, self.deployed_at = None, round(now, 3)
+                kind, command_id, _ = self.command
+                self.command = None
+                a._set_state("EXPLORING", "clear of the bay")
+                a._ack(kind, command_id, "completed", None, f"clear of the bay, {out:.2f} m out")
+            else:
+                a.hw.set_velocity(-s.hatch_speed_mps, 0.0)  # reverse straight out of the rear hatch
+        elif self.phase == "returning":
+            linear, angular, remaining = go_to(pose, self.approach, a.speed, a.config.turn_rate_radps)
+            if remaining <= 0.05:
+                a.hw.stop()
+                self.phase = "aligning"
+            else:
+                a.hw.set_velocity(linear, angular)
+        elif self.phase == "aligning":
+            error = wrap_angle(self.bay[2] - pose.yaw_rad)
+            if abs(error) <= ALIGNED_RAD:
+                a.hw.stop()
+                self.phase = "docking"
+                a._set_state("DOCKING", "aligned with the rear hatch; entering the bay")
+            else:
+                turn = a.config.turn_rate_radps
+                a.hw.set_velocity(0.0, max(-turn, min(turn, 2.5 * error)))
+        elif self.phase == "docking":
+            linear, angular, remaining = go_to(pose, self.bay[:2], s.hatch_speed_mps, a.config.turn_rate_radps)
+            if remaining <= IN_BAY_M:
+                a.hw.stop()
+                self.phase = None
+                kind, command_id, _ = self.command
+                self.command = None
+                # Stopped where Sfaroot believes the bay is; only Jaafar's bay sensor confirms docking.
+                a._ack(kind, command_id, "completed", None, f"stopped in the bay, {remaining:.3f} m from its centre")
+            else:
+                a.hw.set_velocity(linear, angular)
+        return True
+
+    def blocked(self, why: str) -> None:
+        """The body could not move (operating area limit)."""
+        if self.phase:
+            kind, command_id, name = self.command
+            self.phase, self.command = None, None
+            self.agent._ack(kind, command_id, "failed", "execution_error", why)

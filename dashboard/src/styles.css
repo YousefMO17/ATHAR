@@ -453,3 +453,32 @@ ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .flow .leg.request { stroke-width: 3; }
 .flow .leg.answer { stroke-width: 1.4; }
 .assignment-status dd, .assign-side dd { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+
+/* Scout operations (ATH-401) */
+.scout-ops .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.sortie-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.sortie-head .reason { color: var(--muted, #9fb0c6); }
+.timeline { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.timeline li { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid #26354a; border-radius: 6px; color: #7f8ea3; font-size: 13px; }
+.timeline li i { width: 8px; height: 8px; border-radius: 50%; background: #26354a; }
+.timeline li small { color: #7f8ea3; }
+.timeline li.done { color: var(--text); }
+.timeline li.done i { background: #17ab9a; }
+.timeline li.current { color: var(--text); border-color: #3f7cf0; }
+.timeline li.current i { background: #3f7cf0; }
+.timeline li.fault { border-color: #e5484d; color: var(--text); }
+.timeline li.fault i { background: #e5484d; }
+.sortie-controls { display: grid; gap: 10px; }
+.sortie-controls .control { display: grid; grid-template-columns: 190px 1fr; gap: 10px; align-items: center; }
+.sortie-controls small, .prepare-side small { color: #9fb0c6; }
+.fault-list { display: grid; gap: 6px; }
+.prepare { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; }
+.prepare .map { height: 440px; }
+.prepare-side { display: grid; gap: 8px; align-content: start; }
+.plan-list { margin: 0; padding-left: 18px; font-size: 13px; }
+.plan-list .kept { color: #9fb0c6; }
+.map .docked rect, .map .docked path { fill: #8a96a8; stroke: #050a10; stroke-width: 1.5; }
+.map .docked text { fill: #c3ccd8; font-size: 12px; paint-order: stroke; stroke: #070d15; stroke-width: 3px; }
+.map .hatch-exit path { stroke: #ffd98a; stroke-width: 2; }
+.map .hatch-exit text { fill: #ffd98a; font-size: 11px; paint-order: stroke; stroke: #070d15; stroke-width: 3px; }
+@media (max-width: 1100px) { .scout-ops .two, .prepare { grid-template-columns: 1fr; } }

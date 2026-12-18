@@ -16,6 +16,7 @@ import { Mission } from "./pages/Mission";
 import { FUTURE, FutureModule } from "./pages/FutureModule";
 import { Overview } from "./pages/Overview";
 import { Recordings } from "./pages/Recordings";
+import { ScoutOps } from "./pages/ScoutOps";
 import { Settings } from "./pages/Settings";
 import { Telemetry } from "./pages/Telemetry";
 
@@ -24,6 +25,7 @@ export interface PageProps { state: State; samples: Live["samples"]; connected: 
 const PAGES: { id: string; title: string; render: (props: PageProps) => ReactNode }[] = [
   { id: "overview", title: "Overview", render: (p) => <Overview {...p} /> },
   { id: "mission", title: "Mission Control", render: (p) => <Mission {...p} /> },
+  { id: "scout", title: "Scout Operations", render: (p) => <ScoutOps {...p} /> },
   { id: "lab", title: "Simulation Lab", render: (p) => <Lab {...p} /> },
   { id: "telemetry", title: "Telemetry", render: (p) => <Telemetry {...p} /> },
   { id: "comm-lab", title: "Communication Lab", render: (p) => <Communication {...p} /> },

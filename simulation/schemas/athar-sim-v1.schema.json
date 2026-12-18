@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:athar:sim-message:1.2",
-  "title": "ATHAR simulator message extension v1.2",
-  "description": "Local to the simulator. Same envelope as athar-message-v1; adds manual motion, go-to, waypoint missions and odometry, which v1 cannot express. Not a cross-device contract until O-15 is decided. 1.1 adds the MISSION_* commands, the sim.mission message and the 'mission' movement. 1.2 adds sim.presence and the Communication Lab messages (sim.lab.request, sim.lab.response, sim.lab.result).",
+  "$id": "urn:athar:sim-message:1.3",
+  "title": "ATHAR simulator message extension v1.3",
+  "description": "Local to the simulator. Same envelope as athar-message-v1; adds manual motion, go-to, waypoint missions and odometry, which v1 cannot express. Not a cross-device contract until O-15 is decided. 1.1 adds the MISSION_* commands, the sim.mission message and the 'mission' movement. 1.2 adds sim.presence and the Communication Lab messages (sim.lab.request, sim.lab.response, sim.lab.result). 1.3 adds the scout sortie of ATH-401: the SCOUT_DEPLOY, SCOUT_RETURN and SCOUT_SHUTDOWN commands (from R01 to R02 only), the sim.sortie detail report from R01, and the deploying, returning and docking movements. The sortie state itself is the v1 state.sortie message, unchanged.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,7 +24,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "sim-1.2"
+      "const": "sim-1.3"
     },
     "msg_id": {
       "$ref": "#/$defs/uuid"
@@ -38,7 +38,8 @@
         "sim.presence",
         "sim.lab.request",
         "sim.lab.response",
-        "sim.lab.result"
+        "sim.lab.result",
+        "sim.sortie"
       ]
     },
     "sender_id": {
@@ -273,6 +274,25 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.sortie"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sender_id": {
+            "const": "R01"
+          },
+          "payload": {
+            "$ref": "#/$defs/sortie_report"
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -332,7 +352,10 @@
             "MISSION_CANCEL",
             "MISSION_SKIP",
             "MISSION_UPDATE",
-            "MISSION_CLEAR"
+            "MISSION_CLEAR",
+            "SCOUT_DEPLOY",
+            "SCOUT_RETURN",
+            "SCOUT_SHUTDOWN"
           ]
         },
         "params": {
@@ -567,6 +590,109 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "SCOUT_DEPLOY"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "const": "R02"
+              },
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "sortie_id",
+                  "exit",
+                  "rendezvous"
+                ],
+                "properties": {
+                  "sortie_id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "exit": {
+                    "$ref": "#/$defs/point"
+                  },
+                  "rendezvous": {
+                    "$ref": "#/$defs/pose"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "SCOUT_RETURN"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "const": "R02"
+              },
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "sortie_id",
+                  "approach",
+                  "bay"
+                ],
+                "properties": {
+                  "sortie_id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "approach": {
+                    "$ref": "#/$defs/point"
+                  },
+                  "bay": {
+                    "$ref": "#/$defs/pose"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "SCOUT_SHUTDOWN"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "const": "R02"
+              },
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "sortie_id",
+                  "reason"
+                ],
+                "properties": {
+                  "sortie_id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -636,7 +762,10 @@
             "stationary",
             "manual",
             "go_to",
-            "mission"
+            "mission",
+            "deploying",
+            "returning",
+            "docking"
           ]
         },
         "target_speed_mps": {
@@ -1041,6 +1170,300 @@
         "detail": {
           "type": "string",
           "maxLength": 200
+        }
+      }
+    },
+    "pose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x_m",
+        "y_m",
+        "yaw_rad"
+      ],
+      "properties": {
+        "x_m": {
+          "type": "number"
+        },
+        "y_m": {
+          "type": "number"
+        },
+        "yaw_rad": {
+          "type": "number",
+          "minimum": -3.2,
+          "maximum": 3.2
+        }
+      }
+    },
+    "sortie_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sim_time_s",
+        "profile",
+        "sortie_id",
+        "state",
+        "stage",
+        "reason",
+        "attempt",
+        "scout",
+        "lock",
+        "in_bay",
+        "bay",
+        "exit",
+        "prepared",
+        "plan_id",
+        "auto_deploy",
+        "stages",
+        "blocked"
+      ],
+      "properties": {
+        "sim_time_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "profile": {
+          "enum": [
+            "engineering_lab",
+            "operational_rescue"
+          ]
+        },
+        "sortie_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "enum": [
+            "DOCKED_OFF",
+            "WAKING",
+            "PREPARING",
+            "DEPLOYING",
+            "COOPERATING",
+            "RENDEZVOUS",
+            "RECOVERING",
+            "SECURED",
+            "SYNCING",
+            "POWERING_DOWN",
+            "SORTIE_ABORTED",
+            "MECH_FAULT",
+            "R02_UNRECOVERED",
+            "SYNC_INCOMPLETE",
+            "POWER_FAULT"
+          ]
+        },
+        "stage": {
+          "enum": [
+            "docked_off",
+            "wake_pulse",
+            "booting",
+            "connecting",
+            "ready",
+            "deploying",
+            "exploring",
+            "return_requested",
+            "returning",
+            "docking",
+            "docked",
+            "saving",
+            "shutting_down",
+            "fault"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scout": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "power_good",
+            "halt_ok",
+            "link",
+            "robot_state",
+            "session_id"
+          ],
+          "properties": {
+            "power_good": {
+              "type": "boolean"
+            },
+            "halt_ok": {
+              "type": "boolean"
+            },
+            "link": {
+              "enum": [
+                "off",
+                "waiting",
+                "connected",
+                "lost"
+              ]
+            },
+            "robot_state": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "lock": {
+          "enum": [
+            "engaged",
+            "released"
+          ]
+        },
+        "in_bay": {
+          "type": "boolean"
+        },
+        "bay": {
+          "$ref": "#/$defs/pose"
+        },
+        "exit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/point"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prepared": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/waypoint"
+          }
+        },
+        "plan_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/plan_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "auto_deploy": {
+          "type": "boolean"
+        },
+        "stages": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "stage",
+              "sim_time_s"
+            ],
+            "properties": {
+              "stage": {
+                "enum": [
+                  "docked_off",
+                  "wake_pulse",
+                  "booting",
+                  "connecting",
+                  "ready",
+                  "deploying",
+                  "exploring",
+                  "return_requested",
+                  "returning",
+                  "docking",
+                  "docked",
+                  "saving",
+                  "shutting_down",
+                  "fault"
+                ]
+              },
+              "sim_time_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          }
+        },
+        "blocked": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "prepare",
+            "clear_plan",
+            "wake",
+            "deploy",
+            "recall",
+            "shutdown",
+            "acknowledge"
+          ],
+          "properties": {
+            "prepare": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "clear_plan": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "wake": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "deploy": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "recall": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shutdown": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "acknowledge": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
         }
       }
     }
