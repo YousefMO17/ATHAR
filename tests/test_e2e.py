@@ -567,18 +567,27 @@ def test_local_autonomy_in_an_unknown_environment(page):
     recovers it, and the Exploration page shows the measured per-robot and combined maps."""
     post(page, "/simulation/pause")
     post(page, "/experiment", {"scenario_id": "rescue_docked"})
-    post(page, "/maps/synthetic-narrow-passage/insert", {"knowledge": "unknown"})
+    # Core refuses a map while the robots still report an open mission from the reset; retry until accepted
+    until(lambda: post(page, "/maps/synthetic-narrow-passage/insert", {"knowledge": "unknown"}).get("map_id")
+          == "synthetic-narrow-passage", 30)
     open_page(page, "Exploration")
+    page.get_by_test_id("start-autonomy").wait_for()
     assert page.get_by_test_id("floorplan").count() == 0  # UNKNOWN: ground truth stays hidden
     page.evaluate("fetch('/api/simulation-speed', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: '{\"speed\": 5}'})")
     post(page, "/simulation/run")
     until(lambda: robot(page, "R01").get("pose") is not None)
     page.get_by_test_id("start-autonomy").click()
-    page.get_by_test_id("autonomy-state").wait_for()  # EXPLORING lasts under a second at 5x
+    until(lambda: (api(page, "/state").get("exploration") or {}).get("autonomy"), 60)  # slower CI machines
+    page.get_by_test_id("autonomy-state").wait_for()
     page.get_by_test_id("discovered-map").wait_for()
     page.get_by_test_id("decisions").get_by_text("DEPLOY_SCOUT").wait_for(timeout=60_000)
     shot(page, "exploration-deployed")
-    page.get_by_test_id("autonomy-state").get_by_text("COMPLETED").wait_for(timeout=120_000)
+    deadline = time.monotonic() + 300  # the engine may run below 5x on a slow machine
+    while (auto := api(page, "/state")["exploration"]["autonomy"])["state"] not in ("COMPLETED", "INCOMPLETE", "ABORTED"):
+        assert time.monotonic() < deadline, (auto, (api(page, "/state")["sortie"] or {}).get("report", {}).get("reason"))
+        time.sleep(0.5)
+    assert auto["state"] == "COMPLETED", auto
+    page.get_by_test_id("autonomy-state").get_by_text("COMPLETED").wait_for()
     rows = page.get_by_test_id("evaluation").locator("tbody tr")
     assert rows.count() == 3
     view = api(page, "/state")["exploration"]
