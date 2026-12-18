@@ -83,10 +83,10 @@ def test_link_cut_while_exploring_events_and_files_arrive_once(rescue):
     core = rescue()
     sortie_id = one_sortie(core)
     core.set_faults("R02", {"link_down": True})
-    wait(lambda: core.presence["R02"]["online"] is False, core)
+    wait(lambda: core.presence.get("R02", {}).get("online") is False, core)
     run(core, lambda r: r.get("scout", {}).get("link") == "lost", 20)
     core.set_faults("R02", {})
-    wait(lambda: core.presence["R02"]["online"], core, timeout_s=15)
+    wait(lambda: core.presence.get("R02", {}).get("online"), core, timeout_s=15)
     run(core, lambda r: r.get("scout", {}).get("link") == "connected", 20)
     core.sortie_action("recall")  # the mission paused on link loss (D-30); nothing resumes by itself
     run(core, lambda r: r.get("state") == "DOCKED_OFF")
@@ -126,7 +126,7 @@ def test_history_outlives_a_core_restart(tmp_path):
 
 def test_the_ground_station_confirms_jaafars_events(mqtt_core):
     mqtt_core.set_faults("R01", {"link_down": True})  # Jaafar records LINK_LOST while it cannot send it
-    wait(lambda: mqtt_core.presence["R01"]["online"] is False, mqtt_core)
+    wait(lambda: mqtt_core.presence.get("R01", {}).get("online") is False, mqtt_core)
     mqtt_core.set_faults("R01", {})
     outbox = mqtt_core.deployment.data_dir / "robots" / "R01" / "outbox.sqlite"
 

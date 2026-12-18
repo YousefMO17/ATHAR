@@ -16,6 +16,8 @@ from communication.transport import Transport
 from robotics.hardware import RobotHardware
 from robotics.mission import MissionError, WaypointMission
 from communication.durable import data_class
+from robotics.explore import Autonomy, Explorer
+from robotics.hardware import wrap_angle
 from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
 from robotics.scout import SCOUT_COMMANDS
 from robotics.sortie import DockInputs, SortieError
@@ -24,6 +26,8 @@ SELF_CHECK_AT_S = 0.5
 READY_AT_S = 1.0
 STATE_PERIOD_S = 5.0
 MISSION_PERIOD_S = 1.0
+MAP_PERIOD_S = 1.0       # how often a robot shares the changed part of its map (ATH-502)
+ALIGNED_YAW_RAD = 0.05
 STOPS = ("STOP", "DISABLE_MOTORS")
 LAB_TIMEOUT_S = 3.0
 COMMAND_TTL_MS = 2000
@@ -76,12 +80,20 @@ class RobotAgent:
         self.assignment: dict | None = None  # scout assignment sent by this robot (R01)
         self._acks: OrderedDict[str, tuple[str, dict]] = OrderedDict()
         self._low_battery = False
-        self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0, "mission": 0.0, "sortie": 0.0, "buffer": 0.0}
+        self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0, "mission": 0.0, "sortie": 0.0, "buffer": 0.0,
+                     "map": 0.0}
         self.outbox = None  # Outbox: this robot's durable messages until the receiver confirms (ATH-301)
         self.inbox = None   # Inbox: durable messages this robot stored for a peer (ATH-301)
         self._to_confirm: list[str] = []
         self.confirmer = {"R02": "R01", "R01": "GS"}.get(robot_id)  # who may clear this robot's outbox
         self.nav = None  # Navigator on this robot's own map (ATH-501); None: free space, straight lines
+        self.map_id: str | None = None
+        self.explorer: Explorer | None = None  # the explore waypoint being worked (ATH-502)
+        self._explore_wp: tuple[str, str] | None = None
+        self.autonomy: Autonomy | None = None  # Jaafar's LOCAL autonomy
+        self.scout_radius_m = 0.12
+        self._full_map = True
+        self._peer_map_session: str | None = None
         self.sync_receiver = None  # SyncReceiver: Jaafar's verified copy of Sfaroot's files (ATH-303)
         self._sync_sent: dict | None = None
         self.self_checked = False
@@ -175,6 +187,10 @@ class RobotAgent:
         if self.sortie:
             pose = self.hw.read_pose()
             moving = self.movement != "stationary" or self.hw.read_velocity() != (0.0, 0.0)
+            if self.autonomy and self.sortie.holds_position and self.movement == "mission":
+                # the exploring mission holds Jaafar still while the sortie needs the bay (see
+                # _drive_explore): the interlock then goes by Jaafar's measured motion
+                moving = self.hw.read_velocity() != (0.0, 0.0)
             self.sortie.tick(now, self.dock_inputs, (pose.x_m, pose.y_m, pose.yaw_rad), moving)
         if self.mission:
             self.mission.track(self.hw.read_distance())
@@ -183,6 +199,8 @@ class RobotAgent:
             self.scout.sync_tick()
         if self.sync_receiver:
             self._sync_tick()
+        if self.autonomy:
+            self.autonomy.tick()
         if self.scout and self.scout.drive(now):
             return
         if not self.active:
@@ -212,6 +230,9 @@ class RobotAgent:
         if not waypoint:
             self.hw.stop()
             return
+        if waypoint.explore is not None:
+            self._drive_explore(waypoint)
+            return
         linear, angular, remaining = self._steer((waypoint.x_m, waypoint.y_m), waypoint.speed_mps or self.speed)
         if self.nav and self.nav.status == "unreachable":
             self.hw.stop()
@@ -224,6 +245,107 @@ class RobotAgent:
             self._mission_changed()
         else:
             self.hw.set_velocity(linear, angular)
+
+    # ---- exploration (ATH-502) ---------------------------------------------------------
+    def sense(self, scan: list, max_range_m: float) -> None:
+        """A range scan from this robot's sensor, at its current pose."""
+        if not self.nav:
+            return
+        pose = self.hw.read_pose()
+        self.nav.local.integrate((pose.x_m, pose.y_m, pose.yaw_rad), scan, max_range_m)
+
+    def _drive_explore(self, waypoint) -> None:
+        mission, now = self.mission, self.now
+        if not self.nav:
+            mission.reached(now, "no map: exploration needs an inserted environment")
+            self._mission_changed()
+            return
+        if self.sortie and self.sortie.holds_position:
+            self.hw.stop()  # Jaafar's bay is Sfaroot's rendezvous while it leaves or docks
+            return
+        key = (mission.plan_id, waypoint.waypoint_id)
+        if self._explore_wp != key:
+            self._explore_wp, self.explorer = key, None
+        if self.explorer is None:
+            linear, angular, remaining = self._steer((waypoint.x_m, waypoint.y_m), waypoint.speed_mps or self.speed)
+            if remaining <= ARRIVAL_TOLERANCE_M or self.nav.status == "unreachable":
+                self.hw.stop()
+                self.nav.cancel()
+                self.explorer = Explorer(self.nav, (waypoint.x_m, waypoint.y_m), waypoint.explore.get("radius_m"), now)
+                self.publish_event("EXPLORATION_STARTED", "info",
+                                   f"exploring {'the whole map' if waypoint.explore.get('radius_m') is None else 'within %.1f m' % waypoint.explore['radius_m']} "
+                                   f"of ({waypoint.x_m:.2f}, {waypoint.y_m:.2f}) with {self.robot_id}'s own map")
+            else:
+                self.hw.set_velocity(linear, angular)
+            return
+        explorer, autonomy = self.explorer, self.autonomy
+        if self._low_battery and not explorer.done:
+            explorer.done, explorer.stopped_early = True, True
+            explorer.summary = f"stopped early: battery low; {self.nav.local.coverage_m2(own=True)} m2 seen, frontiers left unexplored"
+        if autonomy and autonomy.state in ("RETURNING", "AT_RENDEZVOUS", "WAITING_FOR_SCOUT"):
+            self._to_rendezvous()
+            return
+        if autonomy and autonomy.state in ("COMPLETED", "INCOMPLETE"):
+            self.mission_complete_autonomy()
+            return
+        goal = explorer.step(self.hw.read_pose(), now)
+        if goal is None:
+            self.hw.stop()
+            if autonomy and autonomy.exploration_finished(explorer.summary) == "rendezvous":
+                return
+            reason = autonomy.reason if autonomy else explorer.summary
+            self.publish_event("EXPLORATION_FINISHED", "info", f"{self.robot_id}: {reason}; "
+                               f"{self.nav.local.coverage_m2()} m2 of floor seen")
+            if not autonomy or autonomy.state in ("COMPLETED", "INCOMPLETE"):
+                mission.reached(now, reason[:300])
+                self._mission_changed()
+            return
+        linear, angular, _ = self._steer(goal, waypoint.speed_mps or self.speed)
+        self.hw.set_velocity(linear, angular)
+
+    def _to_rendezvous(self) -> None:
+        autonomy = self.autonomy
+        if autonomy.state != "RETURNING":
+            self.hw.stop()
+            return
+        r = autonomy.rendezvous
+        linear, angular, remaining = self._steer((r["x_m"], r["y_m"]), self.speed)
+        if self.nav.status == "unreachable":
+            self.hw.stop()
+            # Sfaroot's recall always targets Jaafar's current bay, so the new version needs no new route
+            autonomy.cannot_reach_rendezvous(self.nav.reason)
+        elif remaining <= ARRIVAL_TOLERANCE_M:
+            error = wrap_angle(r["yaw_rad"] - self.hw.read_pose().yaw_rad)
+            if abs(error) <= ALIGNED_YAW_RAD:
+                self.hw.stop()
+                self.nav.cancel()
+                autonomy.arrived_at_rendezvous()
+            else:  # face the way Jaafar faced when it deployed: the hatch side was clear then
+                turn = self.config.turn_rate_radps
+                self.hw.set_velocity(0.0, max(-turn, min(turn, 2.5 * error)))
+        else:
+            self.hw.set_velocity(linear, angular)
+
+    def mission_complete_autonomy(self) -> None:
+        mission = self.mission
+        if mission and mission.running and mission.active and mission.active.explore is not None:
+            self.hw.stop()
+            mission.reached(self.now, (self.autonomy.reason if self.autonomy else "")[:300])
+            self._mission_changed()
+
+    def publish_map(self) -> None:
+        if not self.nav or not self.map_id:
+            return
+        patch = self.nav.local.patch(full=self._full_map)
+        self._full_map = False
+        if patch:
+            self._send(self.builder.build("sim.map.update", {
+                "sim_time_s": round(self.now, 6), "map_id": self.map_id, "knowledge": self.nav.knowledge, **patch}),
+                droppable=True)
+
+    def publish_autonomy(self) -> None:
+        if self.autonomy:
+            self._send(self.builder.build("sim.autonomy", self.autonomy.report()), droppable=True)
 
     def _steer(self, goal: tuple[float, float], speed: float) -> tuple[float, float, float]:
         """Planned path on the robot's own map when it has one; a straight line in free space otherwise."""
@@ -257,6 +379,9 @@ class RobotAgent:
             self.publish_mission(droppable=True)
         if self.sortie and self._is_due("sortie", MISSION_PERIOD_S):
             self.publish_sortie(droppable=True)
+            self.publish_autonomy()
+        if self.nav and self.map_id and self._is_due("map", MAP_PERIOD_S) and self.state != "OFFLINE":
+            self.publish_map()
         if (self.outbox or self.inbox) and self._is_due("buffer", MISSION_PERIOD_S):
             self._send(self.builder.build("sim.buffer", {
                 "sim_time_s": round(self.now, 6), "outbox": self.outbox.stats() if self.outbox else None,
@@ -403,6 +528,12 @@ class RobotAgent:
                 self._mission_changed()
             self._cancel_active("superseded", "replaced by a waypoint mission")
             self.mission = new
+            whole = len(new.waypoints) == 1 and new.waypoints[0].explore is not None \
+                and new.waypoints[0].explore.get("radius_m") is None
+            self.autonomy = Autonomy(self, now, deploy_scout=self.sortie is not None
+                                     and new.waypoints[0].explore.get("deploy_scout", True),
+                                     scout_radius_m=self.scout_radius_m) \
+                if whole and self.nav and self.robot_id == "R01" else None
             return
         if not mission or mission.plan_id != params["plan_id"]:
             raise MissionError("no such mission on this robot")
@@ -525,6 +656,12 @@ class RobotAgent:
             return
         if message["replayed"]:
             return  # buffered history: stored above, never treated as live state
+        if kind == "sim.map.update":
+            if self.nav and sender in ("R01", "R02") and payload["map_id"] == self.map_id:
+                if message["session_id"] != self._peer_map_session:
+                    self._peer_map_session, self._full_map = message["session_id"], True  # a new peer gets all of it
+                self.nav.local.merge(payload)
+            return
         if kind in ("sync.status", "sim.sync.request") and sender == "R01" and self.scout:
             self.scout.on_sync(kind, payload)
             return

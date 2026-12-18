@@ -501,3 +501,12 @@ ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .map-card .preview { background: #0c1724; border-radius: 4px; }
 .map .floorplan .outline { fill: #13233a; stroke: #c9d6e6; stroke-width: 1.5; }
 .map .floorplan .wall-shape { fill: #c9d6e6; stroke: none; }
+
+/* Exploration (ATH-502) */
+.exploration .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 14px; }
+.exploration .map { height: 520px; margin-top: 6px; }
+.exploration button.on { background: #233a63; border-color: #4d82ea; }
+.exploration .decisions { margin: 6px 0 0; padding-left: 18px; max-height: 470px; overflow: auto; font-size: 13px; }
+.exploration .decisions li { margin-bottom: 6px; }
+.map image.discovered { image-rendering: pixelated; opacity: 0.92; }
+@media (max-width: 1100px) { .exploration .split { grid-template-columns: 1fr; } }

@@ -274,7 +274,7 @@ def test_robot_to_robot_needs_mqtt(core):
 def test_last_will_reports_a_robot_that_vanished(mqtt_core):
     wait(lambda: (mqtt_core.presence.get("R02") or {}).get("online"), mqtt_core)
     mqtt_core.supervisor["R02"].process.kill()  # no clean disconnect, so the broker sends the will
-    wait(lambda: mqtt_core.presence["R02"]["online"] is False, mqtt_core, timeout_s=15)
+    wait(lambda: mqtt_core.presence.get("R02", {}).get("online") is False, mqtt_core, timeout_s=15)
 
 
 def test_link_loss_pauses_the_mission_and_nothing_resumes_by_itself(mqtt_core):
@@ -407,10 +407,10 @@ def test_cut_link_pauses_the_mission_and_restore_does_not_resume_it(mqtt_core):
     mqtt_core.advance(1.0)
     wait(lambda: (mqtt_core.snapshot()["robots"][1]["mission"] or {}).get("state") == "RUNNING", mqtt_core)
     mqtt_core.set_faults("R02", {"link_down": True})
-    wait(lambda: mqtt_core.presence["R02"]["online"] is False, mqtt_core)
+    wait(lambda: mqtt_core.presence.get("R02", {}).get("online") is False, mqtt_core)
     assert mqtt_core.send_command("R02", "STOP", {})["status"] == "submitted"  # broker takes it, nobody acts
     mqtt_core.set_faults("R02", {})
-    wait(lambda: mqtt_core.presence["R02"]["online"], mqtt_core, timeout_s=15)
+    wait(lambda: mqtt_core.presence.get("R02", {}).get("online"), mqtt_core, timeout_s=15)
     mqtt_core.advance(1.0)
     wait(lambda: mqtt_core.snapshot()["robots"][1]["mission"]["state"] == "PAUSED", mqtt_core)
     assert mqtt_core.supervisor["R02"].request("status")["transport"]["reconnects"] == 1

@@ -33,11 +33,12 @@ class Waypoint:
     status: str = "pending"  # pending, active, reached, skipped, cancelled, failed
     at_s: float | None = None  # simulated time of the last status change
     reason: str | None = None
+    explore: dict | None = None  # {"radius_m": float | None}: explore around this point (ATH-502)
 
     def as_dict(self) -> dict:
         return {"waypoint_id": self.waypoint_id, "x_m": self.x_m, "y_m": self.y_m,
                 "speed_mps": self.speed_mps, "status": self.status, "at_s": self.at_s,
-                "reason": self.reason}
+                "reason": self.reason, **({"explore": self.explore} if self.explore else {})}
 
 
 @dataclass
@@ -55,7 +56,7 @@ class WaypointMission:
 
     @classmethod
     def start(cls, plan_id: str, points: list[dict], now: float, odometer_m: float) -> "WaypointMission":
-        waypoints = [Waypoint(p["waypoint_id"], float(p["x_m"]), float(p["y_m"]), p.get("speed_mps"))
+        waypoints = [Waypoint(p["waypoint_id"], float(p["x_m"]), float(p["y_m"]), p.get("speed_mps"), explore=p.get("explore"))
                      for p in points]
         check_unique([w.waypoint_id for w in waypoints])
         mission = cls(plan_id, waypoints, now, odometer_m, _ids={w.waypoint_id for w in waypoints})
@@ -96,9 +97,10 @@ class WaypointMission:
                 "reason": self.reason}
 
     # ---- transitions -------------------------------------------------------
-    def reached(self, now: float) -> None:
-        """The active waypoint is within the arrival tolerance."""
-        self._close_active("reached", now, None)
+    def reached(self, now: float, reason: str | None = None) -> None:
+        """The active waypoint is within the arrival tolerance (or, for an explore waypoint, its
+        exploration is over; `reason` then says what was and was not covered)."""
+        self._close_active("reached", now, reason)
         self._activate_next(now)
 
     def skip(self, waypoint_id: str, now: float) -> None:
@@ -152,7 +154,7 @@ class WaypointMission:
         dropped = [w for w in pending.values() if w.waypoint_id not in ids]
         for w in dropped:
             w.status, w.at_s, w.reason = "cancelled", now, "removed by operator"
-        updated = [Waypoint(p["waypoint_id"], float(p["x_m"]), float(p["y_m"]), p.get("speed_mps"))
+        updated = [Waypoint(p["waypoint_id"], float(p["x_m"]), float(p["y_m"]), p.get("speed_mps"), explore=p.get("explore"))
                    for p in points]
         self._ids |= set(ids)
         # Started and removed points first, in their original order; then the new queue.

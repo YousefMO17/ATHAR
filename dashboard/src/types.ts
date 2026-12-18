@@ -55,6 +55,7 @@ export interface PlannedWaypoint { waypoint_id: string; x_m: number; y_m: number
 
 export interface ReportedWaypoint extends PlannedWaypoint {
   status: WaypointStatus; at_s: number | null; reason: string | null;
+  explore?: { radius_m: number | null; deploy_scout?: boolean };
 }
 
 /** sim.mission, sent by the robot that executes the mission (robotics/mission.py). */
@@ -120,6 +121,7 @@ export interface State {
   sortie?: SortieView | null;
   /** The inserted indoor map, if any (ATH-501). */
   environment?: EnvironmentView | null;
+  exploration?: ExplorationView | null;
 }
 
 export interface Dimension { value: number | null; basis: "measured" | "estimated" | "assumed" | "unknown";
@@ -289,4 +291,26 @@ export interface Mode {
 export interface Settings {
   preferences: Record<string, string | number | boolean>;
   deployment: { host: string; port: number; data_folder: string };
+}
+
+/** ATH-502: the robots' own maps and Jaafar's LOCAL autonomy, as ATHAR Core sees them. */
+export interface ExplorationLayer {
+  covered_m2: number; coverage_pct: number | null; cells_known: number; accuracy_pct: number | null;
+  free_marked_wrongly: number; occupied_marked_wrongly: number; rooms_seen_half: number; rooms_total: number;
+}
+export interface AutonomyDecision { at_s: number; decision: string; reason: string }
+export interface Rendezvous { version: number; x_m: number; y_m: number; yaw_rad: number; reason: string }
+export interface AutonomyReport {
+  sim_time_s: number; state: string; reason: string; knowledge: "known" | "unknown";
+  coverage_m2: number; combined_coverage_m2: number; frontiers: number;
+  scout_regions: { x_m: number; y_m: number; size_m: number; tried_by_jaafar?: boolean }[];
+  decisions: AutonomyDecision[]; rendezvous: Rendezvous | null; target: { x_m: number; y_m: number } | null;
+}
+export interface ExplorationView {
+  evaluation: { reachable_floor_m2: number; layers: Record<"R01" | "R02" | "combined", ExplorationLayer>;
+                map_updates: Record<RobotId, number>; map_bytes: Record<RobotId, number> };
+  bounds: [number, number, number, number];
+  autonomy: AutonomyReport | null;
+  versions: Record<RobotId, number>;
+  label: string;
 }

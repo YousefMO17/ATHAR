@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 
 from backend.history import HistoryStore
 from mapping.provider import MapCatalog
+from backend.exploration import ExplorationView
 from simulation.world import World
 from backend.network import NetworkLink
 from backend.recorder import Recorder
@@ -763,6 +764,41 @@ class Core:
                                               f"{'known map' if knowledge == 'known' else 'unknown environment'})")
             return self.environment_view()
 
+    def _new_exploration(self):
+        if not self.config.environment.map_id:
+            return None
+        env = self.maps.load(self.config.environment.map_id)
+        r01 = self.config.robots["R01"]
+        return ExplorationView(env, {r: self.config.radius(r) for r in ROBOTS}, (r01.x_m, r01.y_m))
+
+    def exploration_view(self) -> dict | None:
+        if not self.exploration:
+            return None
+        g = self.exploration.truth
+        return {"evaluation": self.exploration.evaluation(),
+                "bounds": [round(g.origin[0], 4), round(g.origin[1], 4),
+                           round(g.origin[0] + g.shape[1] * g.resolution, 4), round(g.origin[1] + g.shape[0] * g.resolution, 4)],
+                "autonomy": self.records["R01"].payload("sim.autonomy"),
+                "versions": dict(self.exploration.updates),
+                "label": "Simulated exploration and mapping with known poses; not SLAM. "
+                         "Evaluation compares with the simulator's ground truth."}
+
+    def start_autonomy(self, deploy_scout: bool = True) -> dict:
+        """LOCAL autonomy: Jaafar explores the whole map with its own sensor and map, and decides
+        itself whether to deploy Sfaroot. It is a mission like any other: pause, resume, cancel and
+        STOP ALL apply. `deploy_scout` False keeps Sfaroot in the bay (Jaafar-only runs)."""
+        with self._lock:
+            if not self.config.environment.map_id:
+                raise Refused("insert a map first: LOCAL autonomy needs an environment")
+            reported = self.records["R01"].payload("telemetry.pose")
+            if not reported:
+                raise Refused("Jaafar's position is not known yet; run the simulation for a moment")
+            pose = reported["pose"]
+        return self.send_command("R01", "MISSION_START", {
+            "plan_id": str(uuid.uuid4()), "replace": False,
+            "waypoints": [{"waypoint_id": "EXPLORE", "x_m": round(pose["x_m"], 3), "y_m": round(pose["y_m"], 3),
+                           "explore": {"radius_m": None, "deploy_scout": deploy_scout}}]}, origin="autonomy")
+
     def _free_spot(self, env, near: tuple[float, float]) -> tuple[float, float]:
         world = World(env)
         r02 = self.config.radius("R02") + 0.1
@@ -799,6 +835,7 @@ class Core:
                               reason="experiment reset before the robot reported an end")
         self._persist_missions()
         self.run_state, self.tick, self._budget = "ready", 0, 0.0
+        self.exploration = self._new_exploration()
         self.sortie_faults = self.config.sortie.faults
         self._script = sorted(self.config.script, key=lambda s: s.at_s)
         now = datetime.now(timezone.utc)
@@ -1067,6 +1104,8 @@ class Core:
         self._log_message("in" if to == "GS" else "peer", robot_id, to, route, message, [], len(raw))
         self._record("messages", message)
         payload = message["payload"]
+        if message["type"] == "sim.map.update" and self.exploration and payload["map_id"] == self.config.environment.map_id:
+            self.exploration.merge(robot_id, payload, len(raw))
         if message["type"] == "telemetry.pose":
             self._counter += 1
             self._record("telemetry", record.sample(self._counter))
@@ -1269,6 +1308,7 @@ class Core:
                 "history": list(self.history),
                 "profile": self.config.sortie.profile,
                 "environment": self.environment_view(),
+                "exploration": self.exploration_view(),
                 "buffers": {r: {"report": self.records[r].payload("sim.buffer"),
                                 "age_s": self.records[r]._age("sim.buffer"),
                                 "replayed_seen_by_gs": self.replayed[r]} for r in ROBOTS},

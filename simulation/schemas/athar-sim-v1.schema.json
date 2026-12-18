@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:athar:sim-message:1.5",
   "title": "ATHAR simulator message extension v1.3",
-  "description": "Local to the simulator. Same envelope as athar-message-v1; adds manual motion, go-to, waypoint missions and odometry, which v1 cannot express. Not a cross-device contract until O-15 is decided. 1.1 adds the MISSION_* commands, the sim.mission message and the 'mission' movement. 1.2 adds sim.presence and the Communication Lab messages (sim.lab.request, sim.lab.response, sim.lab.result). 1.3 adds the scout sortie of ATH-401: the SCOUT_DEPLOY, SCOUT_RETURN and SCOUT_SHUTDOWN commands (from R01 to R02 only), the sim.sortie detail report from R01, and the deploying, returning and docking movements. The sortie state itself is the v1 state.sortie message, unchanged. 1.4 (ATH-301): sim.store.ack (application confirmation that durable messages are stored) and sim.buffer (outbox and inbox statistics). 1.5 (ATH-303): sim.sync.request and sim.sync.chunk carry files for the v1 sync.manifest over MQTT until ATH-302; sim.sortie gains sync progress; sim.store.ack may also come from GS.",
+  "description": "Local to the simulator. Same envelope as athar-message-v1; adds manual motion, go-to, waypoint missions and odometry, which v1 cannot express. Not a cross-device contract until O-15 is decided. 1.1 adds the MISSION_* commands, the sim.mission message and the 'mission' movement. 1.2 adds sim.presence and the Communication Lab messages (sim.lab.request, sim.lab.response, sim.lab.result). 1.3 adds the scout sortie of ATH-401: the SCOUT_DEPLOY, SCOUT_RETURN and SCOUT_SHUTDOWN commands (from R01 to R02 only), the sim.sortie detail report from R01, and the deploying, returning and docking movements. The sortie state itself is the v1 state.sortie message, unchanged. 1.4 (ATH-301): sim.store.ack (application confirmation that durable messages are stored) and sim.buffer (outbox and inbox statistics). 1.5 (ATH-303): sim.sync.request and sim.sync.chunk carry files for the v1 sync.manifest over MQTT until ATH-302; sim.sortie gains sync progress; sim.store.ack may also come from GS. 1.6 (ATH-502): a waypoint may carry `explore` (explore frontiers around it with the robot's own range sensor and map); sim.map.update shares occupancy patches between the robots and with the ground station; sim.autonomy reports Jaafar's LOCAL autonomy; sim.sortie gains the versioned rendezvous and the deployment decision.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,7 +24,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "sim-1.5"
+      "const": "sim-1.6"
     },
     "msg_id": {
       "$ref": "#/$defs/uuid"
@@ -43,7 +43,9 @@
         "sim.store.ack",
         "sim.buffer",
         "sim.sync.request",
-        "sim.sync.chunk"
+        "sim.sync.chunk",
+        "sim.map.update",
+        "sim.autonomy"
       ]
     },
     "sender_id": {
@@ -376,6 +378,47 @@
           },
           "payload": {
             "$ref": "#/$defs/sync_chunk"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.map.update"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sender_id": {
+            "enum": [
+              "R01",
+              "R02"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/map_patch"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.autonomy"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sender_id": {
+            "const": "R01"
+          },
+          "payload": {
+            "$ref": "#/$defs/autonomy_report"
           }
         }
       }
@@ -942,6 +985,29 @@
             "null"
           ],
           "exclusiveMinimum": 0
+        },
+        "explore": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "radius_m"
+          ],
+          "properties": {
+            "radius_m": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "exclusiveMinimum": 0,
+              "maximum": 100
+            },
+            "deploy_scout": {
+              "type": "boolean"
+            }
+          }
         }
       }
     },
@@ -1046,6 +1112,29 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "explore": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "radius_m"
+                        ],
+                        "properties": {
+                          "radius_m": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "exclusiveMinimum": 0,
+                            "maximum": 100
+                          },
+                          "deploy_scout": {
+                            "type": "boolean"
+                          }
+                        }
                       }
                     }
                   }
@@ -1607,6 +1696,23 @@
               }
             }
           ]
+        },
+        "rendezvous": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/rendezvous"
+            }
+          ]
+        },
+        "decision": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300
         }
       }
     },
@@ -1814,6 +1920,277 @@
           "type": "string",
           "maxLength": 21848,
           "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+        }
+      }
+    },
+    "map_patch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sim_time_s",
+        "map_id",
+        "knowledge",
+        "frame_id",
+        "resolution_m",
+        "origin",
+        "shape",
+        "r0",
+        "c0",
+        "rows",
+        "cols",
+        "encoding",
+        "data",
+        "coverage_m2",
+        "full"
+      ],
+      "properties": {
+        "sim_time_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "map_id": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "knowledge": {
+          "enum": [
+            "known",
+            "unknown"
+          ]
+        },
+        "frame_id": {
+          "const": "map"
+        },
+        "resolution_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "origin": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "shape": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4000
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "r0": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "c0": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cols": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "encoding": {
+          "const": "int8-zlib-base64"
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 2000000
+        },
+        "coverage_m2": {
+          "type": "number",
+          "minimum": 0
+        },
+        "full": {
+          "type": "boolean"
+        }
+      }
+    },
+    "autonomy_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sim_time_s",
+        "state",
+        "reason",
+        "knowledge",
+        "coverage_m2",
+        "combined_coverage_m2",
+        "frontiers",
+        "scout_regions",
+        "decisions",
+        "rendezvous",
+        "target"
+      ],
+      "properties": {
+        "sim_time_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "state": {
+          "enum": [
+            "IDLE",
+            "EXPLORING",
+            "PAUSED",
+            "WAITING_FOR_SCOUT",
+            "RETURNING",
+            "AT_RENDEZVOUS",
+            "COMPLETED",
+            "INCOMPLETE",
+            "ABORTED"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "knowledge": {
+          "enum": [
+            "known",
+            "unknown"
+          ]
+        },
+        "coverage_m2": {
+          "type": "number",
+          "minimum": 0
+        },
+        "combined_coverage_m2": {
+          "type": "number",
+          "minimum": 0
+        },
+        "frontiers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scout_regions": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "x_m",
+              "y_m",
+              "size_m"
+            ],
+            "properties": {
+              "x_m": {
+                "type": "number"
+              },
+              "y_m": {
+                "type": "number"
+              },
+              "size_m": {
+                "type": "number",
+                "minimum": 0
+              },
+              "tried_by_jaafar": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at_s",
+              "decision",
+              "reason"
+            ],
+            "properties": {
+              "at_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "decision": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        },
+        "rendezvous": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/rendezvous"
+            }
+          ]
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "x_m",
+                "y_m"
+              ],
+              "properties": {
+                "x_m": {
+                  "type": "number"
+                },
+                "y_m": {
+                  "type": "number"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "rendezvous": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "x_m",
+        "y_m",
+        "yaw_rad",
+        "reason"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "x_m": {
+          "type": "number"
+        },
+        "y_m": {
+          "type": "number"
+        },
+        "yaw_rad": {
+          "type": "number",
+          "minimum": -3.2,
+          "maximum": 3.2
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
         }
       }
     }

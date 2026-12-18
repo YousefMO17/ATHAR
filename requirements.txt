@@ -8,3 +8,5 @@ websockets==17.4
 paho-mqtt==2.2.0
 # numpy: occupancy grids, ray casting and path planning (ATH-501, approved in D-45).
 numpy==2.5.5
+# Pillow: discovered-map images for the dashboard (ATH-502, approved in D-45).
+Pillow==12.0.0
