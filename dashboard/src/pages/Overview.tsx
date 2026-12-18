@@ -41,7 +41,9 @@ function OperationSummary({ state }: { state: State }) {
   const people = entries.filter((e) => e.class === "person" && e.status === "observed");
   const confirmed = people.filter((e) => e.review?.verdict === "confirmed").length;
   const comms = state.comms;
-  const modes = comms ? (["R01", "R02"] as const).map((r) => comms.robots[r].edge?.mode ?? "-").join(" / ") : "-";
+  // a robot that is off sends nothing: its last media report is stale, so it is not shown
+  const mode = (r: "R01" | "R02") => state.robots.find((x) => x.id === r)?.power !== "on" ? "off"
+    : comms?.profile === "OFF" ? "no media" : comms?.robots[r].edge?.mode ?? "-";
   const sortie = state.sortie?.report?.state;
   return (
     <Panel title="Operation summary" className="summary" note="Simulation. Coverage is the engineer's evaluation against the simulator's ground truth.">
@@ -52,7 +54,8 @@ function OperationSummary({ state }: { state: State }) {
         <div><dt>Coverage (combined)</dt><dd>{layers?.combined.coverage_pct != null ? `${layers.combined.coverage_pct}%` : "unavailable"}</dd></div>
         <div><dt>Possible persons</dt><dd>{people.length}{confirmed ? `, ${confirmed} confirmed by operator` : ""}</dd></div>
         <div><dt>Scout sortie</dt><dd>{sortie ?? "-"} <a href="#/scout">Scout Operations</a></dd></div>
-        <div><dt>Link / media (Jaafar / Sfaroot)</dt><dd>{comms?.profile ?? "-"} / {modes} <a href="#/adaptive">Adaptive Comms</a></dd></div>
+        <div><dt>Simulated link · media</dt><dd>link {comms?.profile ?? "-"} · Jaafar {mode("R01")}, Sfaroot {mode("R02")}
+          {" "}<a href="#/adaptive">Adaptive Comms</a></dd></div>
       </dl>
     </Panel>
   );
