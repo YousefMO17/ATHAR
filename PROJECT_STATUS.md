@@ -1,12 +1,12 @@
 # Project Status
 
-**Updated:** 2026-12-18 · Final report of the roadmap phase: `docs/reports/FINAL_REPORT_AR.md` (Arabic, owner request) · ATH-404 3D view in review · ATH-403 mission reports in review · ATH-402 dashboard summary and Exploration History in review · ATH-603 adaptive communication in review · ATH-602 semantic observations in review · ATH-601 simulated perception in review · ATH-502 exploration and LOCAL autonomy in review · ATH-503 map datasets in review · ATH-501 environments and navigation in review · ATH-303 sync and history in review · ATH-301 durable store in review · ATH-105 in review (pull request 6) · ATH-201 in review (pull request 7) · ATH-103 in review (pull request 8, with the owner acceptance fixes) · **ATH-401 sortie lifecycle in review (branch `feat/ATH-401-sortie-lifecycle`)**
+**Updated:** 2026-12-18 · Pull requests 6 to 20 (ATH-105, 201, 103, 401, 301, 303, 501, 503, 502, 601, 602, 603, 402, 403, 404) merged into `main` with the owner's approval; `main` is at `73888ce`. Merging approved the code, **not** the proposed decisions (see `docs/reports/PENDING_DECISIONS.md`). Final report: `docs/reports/FINAL_REPORT_AR.md`.
 Mode of work: software first, task by task, assigned by the owner (D-17 to D-20).
 
 | Area | Status | Evidence |
 |---|---|---|
 | Message contracts v1.0 | Software verified for shape; content Proposed | 36 contract tests passed |
-| Decisions D-05 to D-49 | D-05 to D-26 and D-29 accepted (owner); D-27, D-30, D-31 proposed; D-15 partly superseded by D-19 | `docs/DECISIONS.md` |
+| Decisions D-05 to D-60 | Accepted (owner): D-05 to D-14, D-16 to D-23, D-45. Owner-directed: D-26, D-29, D-44. Set by the brief: D-01 to D-04. **Proposed, awaiting the owner:** D-27, D-30, D-31, D-36, D-39, D-40, D-42, D-46. **Assumptions:** D-49, D-50, D-55. **Implementation choices, not owner-approved:** D-24, D-25, D-28, D-32 to D-35, D-37, D-38, D-41, D-43, D-47, D-48, D-51 to D-54, D-56 to D-60. D-15 partly superseded by D-19 | `docs/DECISIONS.md`; `docs/reports/PENDING_DECISIONS.md` |
 | Architecture, requirements, MVP, backlog | Proposed | `docs/` |
 | Git and GitHub workflow | Configured | `docs/GIT_WORKFLOW.md` |
 | CI (GitHub Actions) | Software verified | Windows and Ubuntu: 36 passed (pull request 3); broken test turned it red (pull request 4, closed) |
@@ -25,7 +25,7 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 | Map datasets (ATH-503): Swiss Dwellings converter (primary, CC BY 4.0), 20 curated metric floors, HouseExpo converter (off by default, SUNCG provenance), catalog with validation stats and thumbnails, start pose selection, seeded ground truth; CubiCasa5K blocked (download stalled) | Software verified on one computer; datasets outside Git | `tests/test_navigation.py` (dataset tests skip without prepared data); `docs/MAP_DATASETS.md` |
 | Exploration and LOCAL autonomy (ATH-502): simulated 360° range sensor (assumed values), each robot's own occupancy map, frontier exploration, map sharing (`sim.map.update`, contract sim-1.6), Jaafar's deploy decision from its own map, versioned rendezvous, recovery only with both robots at the rendezvous, cancel recalls the scout, Exploration page with per-robot and combined maps and an engineer-only ground-truth evaluation | Simulation verified (real processes over MQTT, known poses, not SLAM) | `tests/test_exploration.py`; `docs/EXPLORATION.md`; D-50 to D-54 |
 | Simulated perception (ATH-601): forward camera with occlusion, synthetic appearance features (no labels reach the robot), ATHAR's scikit-learn simulation classifier with held-out metrics and an `unknown` class, projection with the robot's own pose; SCTNet adapter reports itself unavailable | Simulation verified (synthetic features, not images; no real-world accuracy) | `tests/test_perception.py`; `docs/PERCEPTION.md`; D-55 |
-| SCTNet (AI team model) | Blocked: needs RGB images (the simulator has none) and an isolated PyTorch environment (not installed) | `ai_interfaces/perception.py` |
+| SCTNet (AI team model) | **Blocked**: not integrated. Needs RGB images (the simulator has none) and an isolated PyTorch environment (not installed). The adapter reports itself unavailable and nothing answers in its place | `ai_interfaces/perception.py`; H-11 |
 | Semantic observations (ATH-602): robot-side tracks from noisy detections, durable `sim.semantic` (contract sim-1.7), Core fusion of both robots, operator review (only an operator confirms a victim), measured raw-vs-semantic bytes and engineer evaluation, map markers and Semantic panel | Simulation verified | `tests/test_semantic.py`; `docs/SEMANTIC.md`; D-56 |
 | Adaptive communication (ATH-603): token bucket with P0-P4 queues on each robot (simulated time), simulated link profiles OFF/LOW/MEDIUM/HIGH/AUTO from the dashboard, robot-side edge decision engine with hysteresis and backoff, simulated camera images as real JPEG payloads, obsolete frames never replayed, Adaptive Comms page | Simulation verified (simulated capacity, not a radio) | `tests/test_adaptive_comms.py`; browser e2e HIGH→LOW; `docs/ADAPTIVE_COMMS.md`; D-57, D-58 |
 | Dashboard and history (ATH-402): operation summary on Overview, History page for explorations, missions, sorties and experiments, persistent Exploration History (`history.sqlite`, survives restarts), CSV and JSON export; local guard revised (D-54) after a corner contact and a passage stall | Software verified (persistence across a Core restart, export) | `tests/test_history_export.py`; browser e2e; `docs/HISTORY.md` |
@@ -33,7 +33,9 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 | 3D view (ATH-404): Mode A extrusion of the floor plan or of what the robots discovered, heights labelled measured/estimated/assumed, own WebGL viewer, GLB (glTF 2.0) export; Mode B interface only (no measured 3D source) | Software verified (GLB structure, doors open, footprint preserved); viewer checked visually | `tests/test_model3d.py`; browser e2e; `docs/VIEW3D.md`; D-60 |
 | Firmware, ROS 2, SLAM | Not started | — |
 | Docker, AWS, Terraform, monitoring tools | Optional, not planned | D-19 |
-| Hardware | Not ready; availability date unknown | `docs/HARDWARE_STATUS.md` |
+| Hardware | Not ready; availability date unknown. **No feature is Hardware verified**: every result above is simulation or software on one computer. Software STOP is not a physical emergency stop | `docs/HARDWARE_STATUS.md` |
+| CubiCasa5K dataset | Blocked (download stalled); Swiss Dwellings is the primary source | `docs/MAP_DATASETS.md` |
+| CI on `main` after the merge | **Software verified**: Windows and Ubuntu both passed on `73888ce` (GitHub Actions run 50388552108) | GitHub Actions |
 
 ## Unresolved
 Mapping architecture and location (O-01), hardware configuration (O-02, O-03, O-04, O-07, O-09),
