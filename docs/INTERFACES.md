@@ -168,7 +168,7 @@ history.
 
 Contract v1.0 is **unchanged**. It carries goals such as `ASSIGN_ZONE`, so it cannot express four
 things ATH-101 needs. They live in a separate schema, `simulation/schemas/athar-sim-v1.schema.json`,
-with the same envelope, `schema_version` `sim-1.5` and `source` fixed to `simulated`. Examples are in
+with the same envelope, `schema_version` `sim-1.6` and `source` fixed to `simulated`. Examples are in
 `simulation/schemas/examples/`. Version 1.1 (ATH-105) added the `MISSION_*` commands, the
 `sim.mission` report and the `mission` movement ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)). Version
 1.2 (ATH-201) adds `sim.presence` (retained online/offline, also the MQTT last will) and the
@@ -211,6 +211,21 @@ around the v1 `sync.manifest` (R02) and `sync.status` (R01):
 - `sim.store.ack` may also come from GS (`receiver: GS`), confirming Jaafar's durable messages.
 
 ATH-302 will move the file bytes to the HTTP transfer of section 4; the manifest and status stay.
+
+Version 1.6 (ATH-502, [EXPLORATION](EXPLORATION.md)) adds simulated exploration and LOCAL autonomy:
+
+- A mission waypoint may carry `explore: {radius_m: number | null, deploy_scout?: boolean}`. On
+  arrival the robot explores frontiers within `radius_m` of the point (null: the whole map) with its
+  own sensor and map. A `MISSION_START` to R01 with one such waypoint and a null radius starts LOCAL
+  autonomy; pause, resume, cancel and STOP apply as to any mission.
+- `sim.map.update`, R01 and R02: `map_id`, `knowledge`, the grid frame (`resolution_m`, `origin`,
+  `shape`), the patch window (`r0`, `c0`, `rows`, `cols`), `encoding` `int8-zlib-base64`, `data`
+  (cells 0 free, 100 occupied, -1 no information), `coverage_m2` and `full`. It carries only cells
+  the sender's own sensor saw. Peers and ATHAR Core merge it; a known cell never becomes unknown.
+- `sim.autonomy`, R01 only: Jaafar's autonomy state (EXPLORING, PAUSED, RETURNING, AT_RENDEZVOUS,
+  WAITING_FOR_SCOUT, COMPLETED, INCOMPLETE, ABORTED), its reason, coverage, frontiers left, regions
+  only Sfaroot fits, the last 50 decisions and the current rendezvous.
+- `sim.sortie` gains `rendezvous` (`version`, pose, reason) and `decision` (why Sfaroot was sent).
 
 | Needed | Used now | Proposed for v1 later |
 |---|---|---|

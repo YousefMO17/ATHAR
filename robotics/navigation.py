@@ -11,22 +11,27 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from mapping.grid import Grid, downsample
+from mapping.occupancy import LocalMap
 from mapping.planner import Footprint, Planner
 from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
 
 VERTEX_TOLERANCE_M = 0.15
+LOOK_AHEAD_M = 0.15  # local guard: the point checked before each forward step
 PLAN_RESOLUTION_M = 0.10
 
 
 class Navigator:
     def __init__(self, grid: Grid, footprint: Footprint, knowledge: str):
         self.knowledge = knowledge          # "known" or "unknown"
+        self.local = LocalMap(grid, knowledge)  # what the robot has seen, and its planning map
         self.grid = grid                    # the robot's own map at full resolution
         self.footprint = footprint
-        self.version = 0                    # bumped whenever the robot's map changes
         self._planner: Planner | None = None
         self._planned_version = -1
+        self.guard_stops = 0
         self.goal: tuple[float, float] | None = None
         self.path: list[tuple[float, float]] = []
         self.status = "idle"                # idle, following, arrived, unreachable
@@ -34,8 +39,22 @@ class Navigator:
         self.replans = 0
 
     # ---- map ------------------------------------------------------------------------
+    @property
+    def version(self) -> int:
+        return self.local.version
+
     def map_changed(self) -> None:
-        self.version += 1
+        self.local.version += 1
+
+    def traversable(self) -> np.ndarray:
+        """Where the robot's centre may be, on the full-resolution grid."""
+        p = self.planner()
+        f = round(p.grid.resolution / self.grid.resolution)
+        out = np.zeros(self.grid.shape, dtype=bool)
+        up = np.kron(p.free, np.ones((f, f), dtype=bool))
+        rows, cols = min(up.shape[0], out.shape[0]), min(up.shape[1], out.shape[1])
+        out[:rows, :cols] = up[:rows, :cols]
+        return out
 
     def planner(self) -> Planner:
         if self._planner is None or self._planned_version != self.version:
@@ -68,8 +87,26 @@ class Navigator:
         linear, angular, _ = go_to(pose, target, speed, turn)
         if len(self.path) > 1 and linear == 0.0 and angular == 0.0:
             self.path.pop(0)  # reached an intermediate vertex exactly
+        if linear > 0.0 and not self._ahead_is_clear(pose):
+            # Local guard on the robot's own map: never drive deeper towards something it knows of
+            # (or has not seen) closer than its footprint. Stop, plan again from here.
+            self.guard_stops += 1
+            self.path = []
+            linear = 0.0
         self.status = "following"
         return linear, angular, remaining
+
+    def _ahead_is_clear(self, pose) -> bool:
+        p = self.planner()
+        here = p.grid.cell(pose.x_m, pose.y_m)
+        ax = pose.x_m + LOOK_AHEAD_M * math.cos(pose.yaw_rad)
+        ay = pose.y_m + LOOK_AHEAD_M * math.sin(pose.yaw_rad)
+        ahead = p.grid.cell(ax, ay)
+        if not p.grid.inside(*ahead):
+            return False
+        clear_ahead = float(p.clear[ahead])
+        clear_here = float(p.clear[here]) if p.grid.inside(*here) else 0.0
+        return clear_ahead >= self.footprint.radius_m or clear_ahead > clear_here
 
     def blocked(self, pose) -> None:
         """The body hit something the map did not show: plan again from here."""
@@ -97,4 +134,5 @@ class Navigator:
     def view(self) -> dict:
         return {"knowledge": self.knowledge, "status": self.status, "goal": list(self.goal) if self.goal else None,
                 "path": [[round(x, 3), round(y, 3)] for x, y in self.path][:200], "replans": self.replans, "reason": self.reason,
-                "footprint_m": self.footprint.radius_m, "map_version": self.version}
+                "footprint_m": self.footprint.radius_m, "map_version": self.version, "guard_stops": self.guard_stops,
+                "coverage_m2": self.local.coverage_m2(own=True)}

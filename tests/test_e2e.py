@@ -562,6 +562,37 @@ def test_scout_sortie_from_the_dashboard(page):
     post(page, "/experiment", {"scenario_id": "stationary"})
 
 
+def test_local_autonomy_in_an_unknown_environment(page):
+    """ATH-502: UNKNOWN ENVIRONMENT, Jaafar explores, deploys Sfaroot through the narrow passage,
+    recovers it, and the Exploration page shows the measured per-robot and combined maps."""
+    post(page, "/simulation/pause")
+    post(page, "/experiment", {"scenario_id": "rescue_docked"})
+    post(page, "/maps/synthetic-narrow-passage/insert", {"knowledge": "unknown"})
+    open_page(page, "Exploration")
+    assert page.get_by_test_id("floorplan").count() == 0  # UNKNOWN: ground truth stays hidden
+    page.evaluate("fetch('/api/simulation-speed', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: '{\"speed\": 5}'})")
+    post(page, "/simulation/run")
+    until(lambda: robot(page, "R01").get("pose") is not None)
+    page.get_by_test_id("start-autonomy").click()
+    page.get_by_test_id("autonomy-state").wait_for()  # EXPLORING lasts under a second at 5x
+    page.get_by_test_id("discovered-map").wait_for()
+    page.get_by_test_id("decisions").get_by_text("DEPLOY_SCOUT").wait_for(timeout=60_000)
+    shot(page, "exploration-deployed")
+    page.get_by_test_id("autonomy-state").get_by_text("COMPLETED").wait_for(timeout=120_000)
+    rows = page.get_by_test_id("evaluation").locator("tbody tr")
+    assert rows.count() == 3
+    view = api(page, "/state")["exploration"]
+    layers = view["evaluation"]["layers"]
+    assert layers["combined"]["covered_m2"] > layers["R01"]["covered_m2"]
+    assert layers["combined"]["free_marked_wrongly"] == 0
+    page.get_by_test_id("reveal-truth").check()
+    page.get_by_test_id("floorplan").wait_for()
+    shot(page, "exploration-completed")
+    post(page, "/simulation/pause")
+    page.evaluate("fetch('/api/simulation-speed', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: '{\"speed\": 1}'})")
+    post(page, "/experiment", {"scenario_id": "stationary"})
+
+
 def test_shut_down_button_stops_every_process(running, page):
     """Last on purpose: afterwards the fixture starts nothing, so start again for its own stop."""
     base, env = running

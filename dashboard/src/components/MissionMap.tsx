@@ -22,11 +22,12 @@ const LAYERS = {
   routes: "Planned routes", waypoints: "Waypoints", targets: "Active targets", boundary: "Operating area",
   grid: "Coordinate grid", links: "Communication state",
   floorplan: "Floor plan (imported map)", rooms: "Room names", navpaths: "Robots' own planned paths",
+  discovered: "Discovered map (robots' own sensing)",
 } as const;
 export type Layer = keyof typeof LAYERS;
 /** Layers that need data ATHAR does not have yet. They stay switched off and say why. */
 const FUTURE_LAYERS = [
-  "Occupancy grid (SLAM)", "LiDAR scan", "Obstacles", "Explored and unknown areas", "Frontier targets",
+  "Occupancy grid (SLAM)", "LiDAR scan", "Obstacles",
   "Possible victim evidence", "Semantic labels", "Radio coverage",
 ];
 const ALL_ON = Object.fromEntries(Object.keys(LAYERS).map((k) => [k, true])) as Record<Layer, boolean>;
@@ -62,6 +63,10 @@ export function MissionMap(props: {
   sortie?: SortieView | null;
   /** The inserted map: drawn from its own metric geometry (ATH-501). */
   environment?: EnvironmentView | null;
+  /** What the robots mapped themselves (ATH-502): an image of a discovered-map layer and its bounds. */
+  discovered?: { url: string; bounds: [number, number, number, number] } | null;
+  /** UNKNOWN ENVIRONMENT hides the floor plan (ground truth) unless the engineer reveals it. */
+  revealTruth?: boolean;
 }) {
   const geometry = useGeometry(props.environment?.map_id);
   const box = useRef<HTMLDivElement>(null);
@@ -201,7 +206,13 @@ export function MissionMap(props: {
           {grid.ys.map((y) => <text key={y} className="tick" x={5} y={toScreen({ x_m: 0, y_m: y })[1] - 4}>{label(y)}</text>)}
         </>}
 
-        {geometry && on("floorplan") && (
+        {props.discovered && on("discovered") && (() => {
+          const [x0, y0, x1, y1] = props.discovered.bounds;
+          const [sx, sy] = toScreen({ x_m: x0, y_m: y1 });
+          return <image className="discovered" data-testid="discovered-map" href={props.discovered.url} x={sx} y={sy}
+            width={(x1 - x0) * view.scale} height={(y1 - y0) * view.scale} preserveAspectRatio="none" />;
+        })()}
+        {geometry && on("floorplan") && (props.environment?.knowledge !== "unknown" || props.revealTruth) && (
           <g className="floorplan" data-testid="floorplan">
             {geometry.outline && (
               <polygon className="outline" points={geometry.outline.map(([x, y]) => toScreen({ x_m: x, y_m: y }).join(",")).join(" ")} />

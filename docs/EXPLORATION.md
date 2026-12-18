@@ -1,0 +1,126 @@
+# Simulated exploration and LOCAL autonomy (ATH-502)
+
+Status: **Simulation verified** (real robot processes over the ATHAR Mosquitto broker, see
+`tests/test_exploration.py`). This is simulated exploration and mapping with known poses. It is
+**not** SLAM, uses no physical sensor and says nothing about a physical robot.
+
+## What each part knows
+
+| Part | Sees the ground truth? | Uses |
+|---|---|---|
+| `simulation/world.py`, `simulation/sensors.py` | Yes | Collision, ray casting |
+| Robot (`robotics/`, `mapping/occupancy.py`) | **No** | Its own map: range readings (bearing, range, hit) and peer patches |
+| ATHAR Core evaluation (`backend/exploration.py`) | Yes, engineer view only | Coverage and accuracy figures; never sent to a robot |
+
+A static test keeps `robotics/` from importing `simulation/`.
+
+## Modes
+
+- **LOCAL - KNOWN MAP**: each robot plans on the imported floor plan. Its sensor only marks what has
+  been seen, so exploration still means "go and look".
+- **LOCAL - UNKNOWN ENVIRONMENT**: each robot starts with an all-unknown map. Free is marked only
+  along rays, occupied only at hits, and unknown is never treated as free for planning.
+
+The sensor assumptions (D-50) are config values: Jaafar 720 rays to 5 m, Sfaroot 720 rays to 3.5 m,
+one 360° scan every 0.5 s of simulated time. A docked scout sees nothing.
+
+## Frontier exploration (`robotics/explore.py`, `Explorer`)
+
+1. A frontier is a seen free cell next to space that is neither seen nor known to be occupied.
+   One-cell gaps between rays are closed first.
+2. Frontier cells are grouped into clusters (at least 6 cells).
+3. For each cluster the robot looks for the reachable cell nearest the cluster, within 2.5 m, on
+   its own footprint's free space. That cell is the viewpoint.
+4. The robot drives to the nearest viewpoint with its planner. When it arrives, the cluster is set
+   aside if it is still a frontier. It is also set aside when the path is lost or 90 s pass. This
+   way exploration always ends.
+5. When no viewpoint is left, the robot reports what it visited and what it set aside.
+
+## Jaafar's LOCAL autonomy (`Autonomy`)
+
+```
+EXPLORING ──(scout-only frontier tried)──> deploy: WAKING → DEPLOYING → COOPERATING
+    │                                               │ (Jaafar may drive again, D-51)
+    └──(own exploration over)──> RETURNING ──> AT_RENDEZVOUS ──(scout done)──> WAITING_FOR_SCOUT
+                                                    recall → dock → sync → power down → COMPLETED
+```
+
+**Deploy decision (D-52).** Jaafar checks its own map for frontiers that Sfaroot's footprint can
+reach and that Jaafar cannot observe. It never uses a timer.
+
+- While Jaafar is still exploring, only frontiers it has already tried count.
+- When its own exploration ends, any such region counts.
+- Jaafar then prepares the scout mission and sets auto-deploy. The mission is a viewpoint with
+  `explore {radius_m: 8}`, then the approach point behind the bay.
+- Jaafar wakes the scout over the dock contact. It does not send an MQTT command to a powered-off
+  scout.
+
+**Rendezvous.** Version 1 is Jaafar's pose at the decision, checked so that the rear hatch exit is
+clear for Sfaroot's footprint. If Jaafar cannot get back to it, a new version is set where Jaafar is,
+and the reason is reported. Sfaroot's recall always goes to Jaafar's current bay, so the new version
+needs no new route. The rendezvous is never moved silently.
+
+**Meeting.** Recovery starts only when Jaafar is stopped at the rendezvous, aligned with its deploy
+heading, and Sfaroot has finished its region. Either robot may arrive first. If Sfaroot finishes
+first, it waits. If the sortie moves on by itself, Jaafar stays stopped until it ends.
+
+**Abort.** Cancelling the exploring mission ends autonomy as ABORTED. If Sfaroot is out, it is
+recalled, docked and synchronised. A pause holds both the mission and autonomy. Nothing resumes by
+itself after a reconnection.
+
+**Never fake completion.**
+- COMPLETED means Jaafar has no reachable frontier left. If a sortie ran, it also means Sfaroot is
+  docked, synchronised and powered off.
+- INCOMPLETE says what was left. For example: regions only Sfaroot could reach, with no deployment
+  allowed. Or a sortie that ended in a fault.
+
+## Sharing maps (D-53)
+
+Every second each robot sends a `sim.map.update` patch. It holds only what its own sensor saw since
+the last patch. A new peer session gets a full patch. Peers merge cells they have not seen
+themselves. ATHAR Core keeps one map per robot plus the combined map, and the dashboard shows
+whichever is selected.
+
+## Local guard (D-54)
+
+Before each forward step, the robot checks a point 0.15 m ahead on its own coarse map. It does not
+drive deeper towards a wall or unseen space closer than its footprint radius. Instead it stops and
+plans again. It was added after a wall contact during testing. It is a software check, not a
+bumper and not a safety function.
+
+## Evaluation (engineer only)
+
+The evaluation is measured against the simulator's ground truth. For Jaafar only, Sfaroot only and
+the combined map it shows:
+
+- covered floor and coverage, over the floor reachable by the smaller footprint;
+- cell accuracy: free cells marked on a wall, and walls marked on free floor;
+- rooms at least half seen;
+- bytes shared.
+
+A value that cannot be measured is shown as unavailable. Ground truth appears on the dashboard
+only through "Reveal ground truth (engineer)". In UNKNOWN mode the floor plan is hidden unless it
+is revealed.
+
+## Results from the tests (simulation)
+
+Each test run is checked: no collision, no free cell on a wall, and the sortie closed when a
+scout was used. Example run on Apartment A-01, UNKNOWN mode:
+
+| Layer | Covered | Coverage | Cell accuracy |
+|---|---|---|---|
+| Jaafar only | 80.7 m² | 95.1% | 100% |
+| Sfaroot only | 28.3 m² | 33.4% | 100% |
+| Combined | 84.5 m² | 99.6% | 100% |
+
+These figures are from one simulated run with assumed sensor and footprint values. They are not a
+benchmark.
+
+## Limits
+
+- Poses are exact: there is no localisation, drift or loop closure.
+- The sensor model has no noise, reflections or glass.
+- The sensor is 2D: no ceiling, stairs or height.
+- Jaafar sends at most one sortie per autonomy run.
+- The dashboard's Start, Pause and Abort are operator controls. Exploration itself runs on the
+  robots.

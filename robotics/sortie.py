@@ -104,15 +104,28 @@ class SortieManager:
     jaafar_moving: bool = False
     inside: object = None       # inside(x, y) -> bool: the operating area
     sync: dict | None = None    # final sync progress, set by Jaafar's sync receiver (ATH-303)
+    # LOCAL autonomy (ATH-502): why Sfaroot was deployed and where both robots meet (versioned)
+    decision: str | None = None
+    rendezvous: dict | None = None
+    free_while_cooperating: bool = False  # Jaafar keeps exploring while the scout works (replaces D-39 there)
+    wait_for_jaafar: bool = False         # recover only once Jaafar has stopped at the rendezvous
+    jaafar_ready: bool = False
+    _wake_latched: bool = False
 
     # ---- what other parts read ---------------------------------------------
     def io(self) -> dict:
         """Dock contacts Jaafar drives."""
-        return {"wake": self.wake_until is not None and self.now < self.wake_until, "lock": self.lock,
-                "cut": self.cut_power}
+        # The simulator exchanges dock contacts between step batches. A pulse that began and ended
+        # inside one batch (a wake Jaafar decides itself, mid-batch) is latched until one exchange
+        # has carried it, as an edge-triggered wake input would catch it.
+        wake = (self.wake_until is not None and self.now < self.wake_until) or self._wake_latched
+        self._wake_latched = False
+        return {"wake": wake, "lock": self.lock, "cut": self.cut_power}
 
     @property
     def holds_position(self) -> bool:
+        if self.free_while_cooperating and self.state == "COOPERATING":
+            return False
         return self.state not in FREE_TO_DRIVE
 
     @property
@@ -135,6 +148,7 @@ class SortieManager:
             "exit": {"x_m": round(self.exit[0], 4), "y_m": round(self.exit[1], 4)} if self.exit else None,
             "prepared": self.prepared, "plan_id": self.plan_id, "auto_deploy": self.auto_deploy,
             "stages": self.stages[-STAGE_LIMIT:], "blocked": self.blocked(), "sync": self.sync,
+            "rendezvous": self.rendezvous, "decision": self.decision,
         }
 
     def contract_state(self) -> dict:
@@ -332,6 +346,7 @@ class SortieManager:
     def _pulse(self) -> None:
         self.attempt += 1
         self.wake_until = self.now + self.setup.wake_pulse_s
+        self._wake_latched = True
         self.stage_since = self.now
         self.event("WAKE_SIGNAL_SENT", "info",
                    f"simulated WAKE pulse of {self.setup.wake_pulse_s:g} s on the dock contact (attempt {self.attempt})")
@@ -443,7 +458,10 @@ class SortieManager:
         if state == self.mission_state:
             return
         self.mission_state = state
-        if state == "COMPLETED" and self.state == "COOPERATING" and self.setup.return_when_done:
+        if state == "COMPLETED" and self.state == "COOPERATING" and self.wait_for_jaafar and not self.jaafar_ready:
+            self.event("SCOUT_AT_RENDEZVOUS", "info", "Sfaroot finished its region and waits at the rendezvous for Jaafar")
+            self.changed()
+        elif state == "COMPLETED" and self.state == "COOPERATING" and self.setup.return_when_done:
             self._recall("mission completed")
             self.changed()
 
@@ -465,6 +483,7 @@ class SortieManager:
 
     def _close(self, reason: str) -> None:
         self.lock, self.pending, self.exit = True, None, None
+        self.free_while_cooperating = self.wait_for_jaafar = self.jaafar_ready = False
         self._enter("DOCKED_OFF", "docked_off", reason)
         self.sortie_id = None
 

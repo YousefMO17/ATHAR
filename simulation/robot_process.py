@@ -34,6 +34,7 @@ from mapping.grid import UNKNOWN, rasterise
 from mapping.planner import Footprint
 from mapping.provider import MapCatalog
 from robotics.navigation import Navigator
+from simulation.sensors import RangeSensor
 from simulation.world import World
 
 MAPS = MapCatalog()  # the same validated maps as ATHAR Core (mapping/provider.py)
@@ -50,6 +51,8 @@ class RobotWorker:
     def __init__(self, robot_id: str, mission_id: str, transport: Transport, data_dir: Path | None = None):
         self.robot_id = robot_id
         self.transport = transport
+        self.sensor = None      # simulated range sensor when an environment is inserted (ATH-502)
+        self._sensed_at = None
         self.data_dir = data_dir
         self.online = True       # this robot's MQTT client is open (D-41: closed while powered off)
         self._linked = False     # the client has connected since the robot was switched on
@@ -220,6 +223,13 @@ class RobotWorker:
                 own = own.blank(UNKNOWN)
             agent.nav = Navigator(own, Footprint(c.radius(self.robot_id), c.environment.safety_margin_m),
                                   c.environment.knowledge)
+            agent.map_id, agent.scout_radius_m = env.id, c.radius("R02")
+            e = c.environment
+            self.sensor = RangeSensor(self.hw.world, 360.0, e.sensor_rays.get(self.robot_id, 720),
+                                      e.sensor_range_m.get(self.robot_id, 4.0))
+            self._sensed_at = None
+        else:
+            self.sensor = None
         if not c.rescue:
             return
         if self.robot_id == "R02":
@@ -298,8 +308,19 @@ class RobotWorker:
         status = self.transport.status()
         return status.received_by_sender.get("GS", 0) if self.transport.name == "mqtt" else status.received
 
+    def _sense(self) -> None:
+        """The simulated range sensor: the simulator casts rays against the ground truth and gives
+        the robot only the ranges. A carried scout sees nothing from inside the bay."""
+        if not self.sensor or self.hw.carried:
+            return
+        if self._sensed_at is not None and self.now - self._sensed_at < self.config.environment.sensor_period_s - 1e-9:
+            return
+        self._sensed_at = self.now
+        self.agent.sense(self.sensor.scan(self.hw.x, self.hw.y, self.hw.yaw), self.sensor.max_range_m)
+
     def _step(self) -> None:
         if self.powered:
+            self._sense()
             self.agent.control(self.now)
             self.hw.step(self.config.dt_s)
         self.tick += 1

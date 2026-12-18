@@ -63,6 +63,10 @@ class EnvironmentSetup(Strict):
     # evaluation see it; each robot maps what its range sensor sees (ATH-502).
     knowledge: Literal["known", "unknown"] = "known"
     safety_margin_m: float = Field(0.05, ge=0, le=0.5)
+    # Simulated range sensor (ATH-502). Assumptions, not the specifications of a chosen LiDAR.
+    sensor_period_s: float = Field(0.5, ge=0.1, le=5)
+    sensor_rays: dict[str, int] = {"R01": 720, "R02": 720}
+    sensor_range_m: dict[str, float] = {"R01": 5.0, "R02": 3.5}
 
 
 class SortieFaults(Strict):

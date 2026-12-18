@@ -22,6 +22,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-303 | Final data sync at docking (manifest, missing files only, size and SHA-256, source kept), Jaafar's events confirmed by the ground station, persistent mission, sortie and experiment history | Owner assignment 2026-12-18; CR-08, CR-09; MVP-02, MVP-06; `docs/DATA_SYNC.md` | In review |
 | ATH-501 | Indoor environments: metric map format, synthetic test maps, occupancy grid, footprint-aware A*, collision, robot navigator, Map Library and Insert Map | Owner directive 2026-12-18 (spec sections 1, 3, 19-23, metric geometry); `docs/NAVIGATION.md` | In review |
 | ATH-503 | Map datasets and Map Library: Swiss Dwellings (primary), HouseExpo (optional), curated metric maps, validation, catalog, thumbnails | Owner directive 2026-12-18 (spec sections 2, 3, 18); `docs/MAP_DATASETS.md`; CubiCasa5K blocked by download | In review |
+| ATH-502 | Simulated exploration and LOCAL autonomy: range sensor, own maps, frontiers, map sharing, deploy decision, rendezvous, recovery, Exploration page, evaluation | Owner directive 2026-12-18 (spec sections 4-6, 19-23); `docs/EXPLORATION.md` | In review |
 
 ## Owner and team inputs
 

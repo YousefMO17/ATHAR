@@ -38,7 +38,7 @@ def username(identity: str) -> str:
 # What a robot publishes under its own ID.
 PUBLISHED = ("heartbeat", "state/robot", "telemetry/#", "event", "command/ack", "sim/command/ack",
              "sim/status", "sim/mission", "sim/presence", "sim/lab/response", "sim/lab/result",
-             "sim/buffer")
+             "sim/buffer", "sim/map/update")
 # Final sync (ATH-303): only Sfaroot offers files, only Jaafar asks for them and reports their status.
 SYNC_TOPICS = {"R02": ["sync/manifest", "sim/sync/chunk"], "R01": ["sync/status", "sim/sync/request"]}
 
@@ -53,7 +53,8 @@ def robot_topics(robot_id: str) -> tuple[list[str], list[str]]:
         write.append("athar/v1/+/R02/command")  # scout assignments and sortie commands
         # Jaafar owns the sortie (ARCHITECTURE 4.1): only it publishes the sortie state (ATH-401)
         write += ["athar/v1/+/R01/state/sortie", "athar/v1/+/R01/sim/sortie",
-                  "athar/v1/+/R01/sim/store/ack"]  # Jaafar confirms what it stored (ATH-301)
+                  "athar/v1/+/R01/sim/store/ack",  # Jaafar confirms what it stored (ATH-301)
+                  "athar/v1/+/R01/sim/autonomy"]  # Jaafar's LOCAL autonomy report (ATH-502)
     # A robot hears what its peer publishes, but never commands addressed to someone else.
     read = [f"athar/v1/+/{robot_id}/command", f"athar/v1/+/{robot_id}/sim/lab/request",
             "athar/v1/+/GS/sim/lab/response", "athar/v1/+/GS/sim/presence"] \

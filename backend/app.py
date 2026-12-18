@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, field_validator
 
@@ -69,6 +69,10 @@ class Waypoint(Strict):
 
 class AssignBody(Strict):
     waypoints: list[Waypoint] = Field(min_length=1, max_length=50)
+
+
+class AutonomyBody(Strict):
+    deploy_scout: bool = True
 
 
 class InsertMapBody(Strict):
@@ -272,6 +276,22 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
     def overrides(robot_id: RobotId, body: Overrides):
         core.set_overrides(robot_id, body)
         return {"ok": True}
+
+    @app.get("/api/exploration/{layer}.png")
+    def exploration_png(layer: Literal["R01", "R02", "combined"], truth: bool = False):
+        """A discovered map as an image. `truth` overlays the simulator's ground truth: for the
+        engineer's evaluation only, never sent to a robot."""
+        view = core.exploration
+        if not view:
+            raise HTTPException(404, "no environment inserted")
+        return Response(view.png(layer, truth), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/autonomy/start")
+    def autonomy_start(body: AutonomyBody):
+        try:
+            return core.start_autonomy(body.deploy_scout)
+        except Refused as refusal:
+            raise HTTPException(409, str(refusal)) from refusal
 
     @app.get("/api/maps")
     def maps(q: str = ""):
