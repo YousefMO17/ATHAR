@@ -75,6 +75,8 @@ sdkconfig.old
 # ---- Datasets, recordings and generated data: keep outside Git ----
 /data/
 /datasets/
+/models/
+*.joblib
 /experiments/results/raw/
 *.bag
 *.db3

@@ -138,7 +138,7 @@ def test_robot_software_never_imports_the_ground_truth():
     import pathlib
     import re
     root = pathlib.Path(__file__).resolve().parents[1]
-    for path in (root / "robotics").rglob("*.py"):
+    for path in [*(root / "robotics").rglob("*.py"), *(root / "ai_interfaces").rglob("*.py")]:
         source = path.read_text(encoding="utf-8")
         assert not re.search(r"^\s*(from|import)\s+simulation\b", source, re.M), path.name
         assert "ground_truth=True" not in source and ".entities" not in source, path.name

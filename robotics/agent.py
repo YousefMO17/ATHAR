@@ -91,6 +91,7 @@ class RobotAgent:
         self.explorer: Explorer | None = None  # the explore waypoint being worked (ATH-502)
         self._explore_wp: tuple[str, str] | None = None
         self.autonomy: Autonomy | None = None  # Jaafar's LOCAL autonomy
+        self.perception = None  # robotics.perception.Perception when a backend is available (ATH-601)
         self.scout_radius_m = 0.12
         self._full_map = True
         self._peer_map_session: str | None = None
@@ -253,6 +254,12 @@ class RobotAgent:
             return
         pose = self.hw.read_pose()
         self.nav.local.integrate((pose.x_m, pose.y_m, pose.yaw_rad), scan, max_range_m)
+
+    def perceive(self, blobs: list[dict]) -> list[dict]:
+        """One camera frame: classify and place each blob with this robot's pose."""
+        if not self.perception:
+            return []
+        return self.perception.process(self.hw.read_pose(), blobs, self.now)
 
     def _drive_explore(self, waypoint) -> None:
         mission, now = self.mission, self.now

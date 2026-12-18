@@ -67,6 +67,10 @@ class EnvironmentSetup(Strict):
     sensor_period_s: float = Field(0.5, ge=0.1, le=5)
     sensor_rays: dict[str, int] = {"R01": 720, "R02": 720}
     sensor_range_m: dict[str, float] = {"R01": 5.0, "R02": 3.5}
+    # Simulated camera (ATH-601), forward-looking. Assumptions, not a chosen camera's specifications.
+    camera_period_s: float = Field(1.0, ge=0.2, le=10)
+    camera_fov_deg: float = Field(90.0, ge=10, le=360)
+    camera_range_m: float = Field(4.0, gt=0, le=20)
 
 
 class SortieFaults(Strict):

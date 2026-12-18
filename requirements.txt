@@ -10,3 +10,5 @@ paho-mqtt==2.2.0
 numpy==2.5.5
 # Pillow: discovered-map images for the dashboard (ATH-502, approved in D-45).
 Pillow==12.0.0
+# scikit-learn: ATHAR's simulation-only perception classifier (ATH-601, approved in D-45).
+scikit-learn==1.10.0
