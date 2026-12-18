@@ -1,12 +1,12 @@
 # Project Status
 
-**Updated:** 2026-12-18 · ATH-301 durable store in review · ATH-105 in review (pull request 6) · ATH-201 in review (pull request 7) · ATH-103 in review (pull request 8, with the owner acceptance fixes) · **ATH-401 sortie lifecycle in review (branch `feat/ATH-401-sortie-lifecycle`)**
+**Updated:** 2026-12-18 · ATH-303 sync and history in review · ATH-301 durable store in review · ATH-105 in review (pull request 6) · ATH-201 in review (pull request 7) · ATH-103 in review (pull request 8, with the owner acceptance fixes) · **ATH-401 sortie lifecycle in review (branch `feat/ATH-401-sortie-lifecycle`)**
 Mode of work: software first, task by task, assigned by the owner (D-17 to D-20).
 
 | Area | Status | Evidence |
 |---|---|---|
 | Message contracts v1.0 | Software verified for shape; content Proposed | 36 contract tests passed |
-| Decisions D-05 to D-45 | D-05 to D-26 and D-29 accepted (owner); D-27, D-30, D-31 proposed; D-15 partly superseded by D-19 | `docs/DECISIONS.md` |
+| Decisions D-05 to D-47 | D-05 to D-26 and D-29 accepted (owner); D-27, D-30, D-31 proposed; D-15 partly superseded by D-19 | `docs/DECISIONS.md` |
 | Architecture, requirements, MVP, backlog | Proposed | `docs/` |
 | Git and GitHub workflow | Configured | `docs/GIT_WORKFLOW.md` |
 | CI (GitHub Actions) | Software verified | Windows and Ubuntu: 36 passed (pull request 3); broken test turned it red (pull request 4, closed) |
@@ -20,7 +20,8 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 | Owner acceptance fixes (2026-12-17, no new task ID): robot-to-robot Lab results lost by Core (MQTT section 14), delivery trace, map-based Jaafar→Sfaroot assignment with manual mode kept, shared map (layers, follow, fullscreen, scale, frame), communication flow and health, mission history | Software verified against a real broker on one computer (loopback); before/after measured | `tests/test_mqtt.py` (acceptance part), e2e `test_communication_lab_and_broker_over_real_mqtt`, `test_shared_map_controls`, `scripts/measure_peer_lab.py`; D-34, D-35 |
 | Scout sortie lifecycle (ATH-401): wake through a simulated dock contact, boot, connect, deploy through the rear hatch, recall to Jaafar's current bay, dock confirmed by the bay sensor, save, halt; Engineering Lab and Operational Rescue profiles; expected offline; Scout Operations page; five rescue scenarios | Simulation verified against a real broker on one computer (loopback). Dock, power and storage are simulated; no hardware | `tests/test_sortie_manager.py`, `tests/test_sortie.py`, e2e `test_scout_sortie_from_the_dashboard`, dashboard tests; `docs/SORTIE_LIFECYCLE.md`; D-36 to D-42 |
 | Durable store and offline queue (ATH-301): Sfaroot's events on disk until Jaafar confirms, replayed once and marked replayed after link loss or a process restart, bounded per class | Software verified on one computer (real broker, loopback); not hardware verified | `tests/test_durable.py`, `tests/test_durable_mqtt.py`; `docs/DURABLE_BUFFER.md` |
-| Data sync and persistent history (ATH-303), then ATH-501, 502, 601, 602, 603, 402 (D-44) | Approved, not started | `docs/BACKLOG.md` |
+| Final data sync at docking and persistent history (ATH-303): manifest, missing files only, verified by size and SHA-256, source never deleted, SYNC_INCOMPLETE with retry; Jaafar's events confirmed by the ground station; history survives a Core restart | Software verified on one computer (real broker, loopback); file bytes over MQTT as an interim for ATH-302 (D-46, proposed) | `tests/test_sync.py`, `tests/test_sync_mqtt.py`; `docs/DATA_SYNC.md` |
+| ATH-501, 502, 601, 602, 603, 402 (D-44) | Approved, not started | `docs/BACKLOG.md` |
 | Firmware, ROS 2, SLAM | Not started | — |
 | Docker, AWS, Terraform, monitoring tools | Optional, not planned | D-19 |
 | Hardware | Not ready; availability date unknown | `docs/HARDWARE_STATUS.md` |

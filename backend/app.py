@@ -268,6 +268,11 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
         core.set_overrides(robot_id, body)
         return {"ok": True}
 
+    @app.get("/api/history")
+    def history():
+        """Persistent mission, sortie and experiment history (ATH-303)."""
+        return core.history_view()
+
     @app.post("/api/robots/{robot_id}/restart")
     def restart(robot_id: RobotId):
         core.restart_runtime(robot_id)

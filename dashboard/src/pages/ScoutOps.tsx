@@ -12,7 +12,7 @@ import { ConfirmButton, EventList, Panel, Status, Value, type Tone } from "../co
 const STAGES: [string, string][] = [
   ["docked_off", "Docked, off"], ["wake_pulse", "Wake pulse"], ["booting", "Booting"], ["connecting", "MQTT connect"],
   ["ready", "Ready"], ["deploying", "Deploying"], ["exploring", "Exploring"], ["return_requested", "Recall sent"],
-  ["returning", "Returning"], ["docking", "Docking"], ["docked", "Docked"], ["saving", "Saving data"],
+  ["returning", "Returning"], ["docking", "Docking"], ["docked", "Docked"], ["saving", "Saving and syncing data"],
   ["shutting_down", "Shutting down"],
 ];
 
@@ -25,6 +25,7 @@ const FAULTS: [string, string][] = [
   ["wake_no_response", "Scout ignores the wake pulse"], ["boot_hangs", "Scout hangs while booting"],
   ["mqtt_refused", "Broker refuses the scout"], ["dock_sensor_fails", "Bay sensor never confirms docking"],
   ["storage_fails", "Scout cannot save its record"], ["halt_missing", "Scout never raises HALT_OK"],
+  ["sync_corrupt", "First copy of each file arrives corrupted"], ["sync_stalls", "Scout sends no file data"],
 ];
 
 const LIFECYCLE = /^(SCOUT_|WAKE_|SORTIE_|SIMULATED_TRIGGER|POWER_CUT)/;
@@ -89,6 +90,12 @@ function SortieStatus({ report, age: reportAge }: { report: SortieReport | null;
       <dl className="values">
         <Value label="Sortie">{report.sortie_id ? report.sortie_id.slice(0, 8) : "none"}</Value>
         <Value label="Wake attempt">{report.attempt || "—"}</Value>
+        <Value label="Data sync">
+          <span data-testid="sortie-sync">{report.sync
+            ? `${report.sync.phase}: ${report.sync.required_verified} of ${report.sync.required_total} files verified`
+              + (report.sync.mismatches ? `, ${report.sync.mismatches} resent` : "")
+            : "—"}</span>
+        </Value>
         <Value label="Scout power">{s.power_good ? "on" : "off"}</Value>
         <Value label="Bay lock">{report.lock}</Value>
         <Value label="In bay (sensor)">{report.in_bay ? "yes" : "no"}</Value>

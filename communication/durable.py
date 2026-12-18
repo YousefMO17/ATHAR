@@ -41,7 +41,8 @@ def data_class(message: dict) -> str | None:
 def _connect(path: Path | None) -> sqlite3.Connection:
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(str(path) if path else ":memory:", isolation_level=None)
+    # check_same_thread off: ATHAR Core uses it from several threads, always under its own lock
+    db = sqlite3.connect(str(path) if path else ":memory:", isolation_level=None, check_same_thread=False)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=FULL")  # committed means on disk
     return db

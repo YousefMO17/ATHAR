@@ -12,12 +12,14 @@ import uuid
 from collections import OrderedDict, deque
 from datetime import datetime, timezone
 
+from backend.history import HistoryStore
 from backend.network import NetworkLink
 from backend.recorder import Recorder
 from backend.registry import RobotRecord
 from backend.settings import VERSION, Deployment, PreferenceStore, Preferences
 from backend.supervisor import RobotRuntime, RuntimeFailure, Supervisor
 from communication.contracts import MessageBuilder, topic, utc_now, validate
+from communication.durable import Inbox, data_class
 from communication.ipc import NAME as IPC_NAME
 from simulation import dock
 from simulation.config import ROBOTS, Overrides, SimConfig, SortieFaults
@@ -92,6 +94,16 @@ class Core:
         self.probes: OrderedDict[str, dict] = OrderedDict()
         # Missions given to robots and what became of them, from observed messages only (by plan_id).
         self.mission_history: OrderedDict[str, dict] = OrderedDict()
+        # Persistent history and the ground station's store of durable robot messages (ATH-303).
+        self.archive = HistoryStore(deployment.data_dir / "history.sqlite")
+        self.gs_inbox = Inbox(deployment.data_dir / "gs_inbox.sqlite")
+        self._to_confirm: list[str] = []
+        self._saved: dict[str, str] = {}
+        self._open_sortie: str | None = None
+        for record in reversed(self.archive.latest("missions", 50)):
+            self.mission_history[record["plan_id"]] = record
+            self._saved["missions:" + record["plan_id"]] = json.dumps(record, sort_keys=True)
+        self.history.extend(self.archive.latest("experiments", 20))
         self.probing = False
         self.probe_period_s = 1.0
         self._probe_at = 0.0
@@ -120,9 +132,13 @@ class Core:
         if self._engine:
             self._engine.join(5)
         with self._lock:
+            if self.tick and self.experiment:
+                self._archive()  # the experiment that was running stays in the history
             self.recorder.stop("application stopped")
             self.supervisor.stop_all()
             self._close_network()
+            self.archive.close()
+            self.gs_inbox.db.close()
 
     # ======================== network (ATH-201) =============================
     def _open_network(self) -> None:
@@ -715,6 +731,7 @@ class Core:
             if record["status"] in OPEN_MISSION:
                 record.update(status="unknown", finished_at=utc_now(),
                               reason="experiment reset before the robot reported an end")
+        self._persist_missions()
         self.run_state, self.tick, self._budget = "ready", 0, 0.0
         self.sortie_faults = self.config.sortie.faults
         self._script = sorted(self.config.script, key=lambda s: s.at_s)
@@ -740,13 +757,14 @@ class Core:
             self._receive_from(runtime, answer["transport"]["sent"])
 
     def _archive(self) -> None:
-        self.history.appendleft({
+        self.history.appendleft(entry := {
             "experiment_id": self.experiment["id"], "title": self.experiment["title"],
             "seed": self.config.seed, "sim_time_s": self.sim_time,
             "interventions": self.experiment["interventions"],
             "fingerprints": {robot_id: runtime.info.get("fingerprint") if runtime.running else None
                              for robot_id, runtime in self.supervisor.runtimes.items()},
         })
+        self._persist("experiments", entry["experiment_id"], {**entry, "archived_at": utc_now()})
 
     # ======================== commands ======================================
     def send_command(self, robot_id: str, name: str, params: dict, *,
@@ -854,6 +872,38 @@ class Core:
             self.network.pump()
         for runtime in self.supervisor.running():
             self._receive_from(runtime)
+        self._confirm_stored()
+
+    def _confirm_stored(self) -> None:
+        """Tell Jaafar which of its durable messages the ground station has stored (ATH-303)."""
+        runtime = self.supervisor["R01"]
+        while self._to_confirm and runtime.running:
+            ids = self._to_confirm[:100]
+            message = self._builder.build("sim.store.ack", {"receiver": "GS", "msg_ids": ids})
+            route = topic(self._builder.mission_id, "GS", "sim.store.ack")
+            raw = json.dumps(message).encode()
+            if not runtime.transport.publish(route, raw):
+                return  # not connected: kept, Jaafar resends and they are confirmed later
+            self._to_confirm = self._to_confirm[100:]
+            self._log_message("out", "GS", "R01", route, message, [], len(raw))
+
+    def _persist(self, table: str, key: str, body: dict) -> None:
+        """Write a history row only when it changed."""
+        text = json.dumps(body, sort_keys=True)
+        if self._saved.get(f"{table}:{key}") != text:
+            self.archive.put(table, key, body)
+            self._saved[f"{table}:{key}"] = text
+
+    def _persist_missions(self) -> None:
+        for plan_id, record in self.mission_history.items():
+            self._persist("missions", plan_id, record)
+
+    def history_view(self) -> dict:
+        with self._lock:
+            return {"missions": self.archive.latest("missions", 200), "sorties": self.archive.latest("sorties", 100),
+                    "experiments": self.archive.latest("experiments", 100),
+                    "counts": {t: self.archive.count(t) for t in ("missions", "sorties", "experiments")},
+                    "gs_inbox": self.gs_inbox.stats(), "file": str(self.archive.path)}
 
     def _receive_all_sent(self) -> None:
         for runtime in self.supervisor.running():
@@ -920,6 +970,20 @@ class Core:
                                        "at": utc_now()}
             self._log_message("in", robot_id, "GS", route, message, [], len(raw))
             return
+        if data_class(message):
+            self.gs_inbox.store(message)  # committed before it is confirmed (ATH-303)
+            if robot_id == "R01" and message["msg_id"] not in self._to_confirm:
+                self._to_confirm.append(message["msg_id"])
+        if message["type"] == "sim.sortie" and not message["replayed"]:
+            p = message["payload"]
+            # The closing report has no sortie ID any more; it closes the sortie seen last.
+            sortie_id = p["sortie_id"] or (self._open_sortie if p["state"] == "DOCKED_OFF" else None)
+            if sortie_id:
+                self._persist("sorties", sortie_id, {"sortie_id": sortie_id, "state": p["state"],
+                                                     "stage": p["stage"], "reason": p["reason"],
+                                                     "sync": p.get("sync"), "stages": p["stages"],
+                                                     "profile": p["profile"], "reported_at": message["ts"]})
+            self._open_sortie = p["sortie_id"]
         if message["replayed"]:
             # Buffered history sent after a link loss or restart (ATH-301): shown and logged as
             # replayed, never applied to the robot's live state.
@@ -979,7 +1043,8 @@ class Core:
             "coordinator_informed": None,
         }
         while len(self.mission_history) > 50:
-            self.mission_history.popitem(last=False)
+            self.mission_history.popitem(last=False)  # the persistent history keeps every record
+        self._persist_missions()
 
     def _follow_history(self, robot_id: str, kind: str, payload: dict) -> None:
         if kind in ("command.ack", "sim.command.ack"):
@@ -1007,6 +1072,8 @@ class Core:
             record = next((r for r in reversed(self.mission_history.values()) if r["coordinator"] == "R01"), None)
             if record and payload["code"] in MISSION_EVENTS:
                 record["coordinator_informed"] = {"code": payload["code"], "at": utc_now()}
+        if kind in ("command.ack", "sim.command.ack", "sim.mission", "event"):
+            self._persist_missions()
 
     def _log_message(self, direction: str, source: str, destination: str, route: str,
                      message: object, errors: list[str], size: int) -> None:

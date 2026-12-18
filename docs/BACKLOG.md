@@ -22,7 +22,7 @@ Order below is a recommendation, never permission to start. The owner may reorde
 | ATH-202 | Command handling and safety checks | ATH-201 | MVP-03, MVP-04 |
 | ATH-301 | Durable store and offline queue (approved 2026-12-17; started 2026-12-18 as stage 0 of the cooperative phase, D-44; in review) | ATH-401 | MVP-07 |
 | ATH-302 | Resumable file transfer with integrity checks | ATH-301 | MVP-05 |
-| ATH-303 | Offline recovery and synchronisation; persistent mission history (approved 2026-12-17 as stage 3; file transfer ATH-302 deferred) | ATH-301 | MVP-02, MVP-06 |
+| ATH-303 | Offline recovery and synchronisation; persistent mission history (approved 2026-12-17 as stage 3; file transfer ATH-302 deferred; started 2026-12-18; in review) | ATH-301 | MVP-02, MVP-06 |
 | ATH-401 | Sortie lifecycle, faults and interlocks; mother rover and scout profiles (assigned 2026-12-17, stage 1, ahead of ATH-202 and ATH-303 by owner decision) | ATH-103 | MVP-01, 08, 09, 11 |
 | ATH-402 | Dashboard views for sortie, buffering and sync; command-center visual upgrade (ID approved 2026-12-17, stage 4); in D-44 also the cooperative, semantic and adaptive views and the evaluation | ATH-303, ATH-603 | MVP-13 |
 | ATH-501 | Indoor environment simulator (walls, doors, furniture, debris, victims, hazards; five scenarios), robot footprints, collision, occupancy grid and A*, replanning (D-44) | ATH-303 | No teleporting; frontend not authoritative |

@@ -19,7 +19,7 @@ dependency is needed. Writes use `synchronous=FULL`: a committed row is on disk.
 
 Only `event` messages are durable in this stage. Telemetry is latest-only (INTERFACES section 2).
 **Commands are never stored or replayed**: `Outbox.put` refuses them, and nothing in the command path
-changed. Jaafar's own outbox and the sync of files (`sync.manifest`) are ATH-303.
+changed. Since ATH-303 Jaafar has its own outbox, confirmed by the ground station, and files are synced at docking ([DATA_SYNC](DATA_SYNC.md)).
 
 ## 2. Flow
 

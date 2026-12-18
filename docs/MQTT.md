@@ -66,8 +66,8 @@ use by something else, ATHAR reports `port_in_use` and uses local IPC.
   | Identity | Publish | Read |
   |---|---|---|
   | GS | `athar/v1/#` | `athar/v1/#`, `$SYS/#` |
-  | R01 | Its own topics, including the sortie topics `state/sortie` and `sim/sortie` (ATH-401), and `sim/store/ack` (ATH-301); `R02/command`; lab requests to R02 and GS | Its commands and lab requests; R02's published topics; GS lab answers and presence |
-  | R02 | Its own topics, including `sim/buffer`; lab requests to R01 and GS | Its commands and lab requests; R01's published topics and `sim/store/ack`; GS lab answers and presence |
+  | R01 | Its own topics, including the sortie topics `state/sortie` and `sim/sortie` (ATH-401), `sim/store/ack` (ATH-301), and `sync/status`, `sim/sync/request` (ATH-303); `R02/command`; lab requests to R02 and GS | Its commands and lab requests; R02's published topics; GS lab answers and presence |
+  | R02 | Its own topics, including `sim/buffer`, `sync/manifest` and `sim/sync/chunk`; lab requests to R01 and GS | Its commands and lab requests; R01's published topics and `sim/store/ack`; GS lab answers and presence |
 
   A robot never sees commands addressed to another robot.
 - **Application checks.** The broker is not trusted to decide anything. Every receiver still

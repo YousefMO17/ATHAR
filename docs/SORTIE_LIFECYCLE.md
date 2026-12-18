@@ -130,7 +130,7 @@ powered and keeps its data, and Jaafar enters `SYNC_INCOMPLETE`. The operator ca
 **Not in ATH-401** (approved later stages):
 
 - the durable offline buffer and replay: ATH-301;
-- the transfer of Sfaroot's data to Jaafar, and persistent mission history: ATH-303;
+- the transfer of Sfaroot's data to Jaafar and persistent mission history are now ATH-303, see [DATA_SYNC](DATA_SYNC.md);
 - the dashboard views and visual upgrade: ATH-402.
 
 An MQTT PUBACK is never treated as proof that data was stored.

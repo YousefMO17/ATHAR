@@ -103,6 +103,7 @@ class SortieManager:
     pending: Pending | None = None
     jaafar_moving: bool = False
     inside: object = None       # inside(x, y) -> bool: the operating area
+    sync: dict | None = None    # final sync progress, set by Jaafar's sync receiver (ATH-303)
 
     # ---- what other parts read ---------------------------------------------
     def io(self) -> dict:
@@ -133,7 +134,7 @@ class SortieManager:
             "bay": {"x_m": round(self.bay[0], 4), "y_m": round(self.bay[1], 4), "yaw_rad": round(self.bay[2], 5)},
             "exit": {"x_m": round(self.exit[0], 4), "y_m": round(self.exit[1], 4)} if self.exit else None,
             "prepared": self.prepared, "plan_id": self.plan_id, "auto_deploy": self.auto_deploy,
-            "stages": self.stages[-STAGE_LIMIT:], "blocked": self.blocked(),
+            "stages": self.stages[-STAGE_LIMIT:], "blocked": self.blocked(), "sync": self.sync,
         }
 
     def contract_state(self) -> dict:
@@ -299,7 +300,11 @@ class SortieManager:
 
     def _in_syncing(self) -> None:
         if self.now - self.since > self.setup.sync_timeout_s:
-            self._fail("SYNC_INCOMPLETE", "Sfaroot did not confirm its data saved; data stays on Sfaroot")
+            s = self.sync or {}
+            progress = (f"{s['required_verified']} of {s['required_total']} files verified"
+                        if s.get("manifest_id") else "no manifest received")
+            self._fail("SYNC_INCOMPLETE", f"sync not finished in {self.setup.sync_timeout_s:g} s ({progress}); "
+                                          "data stays on Sfaroot")
 
     def _in_powering_down(self) -> None:
         if self.inputs.halt_ok and self.stage != "shutting_down":
@@ -316,6 +321,7 @@ class SortieManager:
     # ---- transitions --------------------------------------------------------------
     def _wake(self, trigger: str) -> None:
         self.sortie_id = str(uuid.uuid4())
+        self.sync = None
         self.attempt, self.plan_id, self.plan_version, self.mission_state = 0, None, 0, None
         self.stages = []
         self.session_at_wake = self.scout.session_id
@@ -351,7 +357,9 @@ class SortieManager:
                                        "approach": {"x_m": approach[0], "y_m": approach[1]}})
 
     def _shutdown(self, why: str) -> None:
-        self._enter("SYNCING", "saving", f"{why}: Sfaroot saves its sortie data, then halts")
+        self.sync = {"manifest_id": None, "phase": "waiting", "required_total": 0, "required_verified": 0,
+                     "failed": 0, "mismatches": 0}
+        self._enter("SYNCING", "saving", f"{why}: Sfaroot saves its sortie data, Jaafar verifies it, then Sfaroot halts")
         self._command("SCOUT_SHUTDOWN", {"sortie_id": self.sortie_id, "reason": why})
 
     def _acknowledge(self) -> None:
@@ -413,7 +421,7 @@ class SortieManager:
         elif pending.name == "SCOUT_SHUTDOWN":
             if status == "completed":
                 self._halt_seen = False
-                self._enter("POWERING_DOWN", "shutting_down", "data saved; Sfaroot is halting")
+                self._enter("POWERING_DOWN", "shutting_down", "data verified on Jaafar; Sfaroot is halting")
                 self.event("SCOUT_DATA_SAVED", "info", detail or "Sfaroot saved its sortie record")
             else:
                 self._fail("SYNC_INCOMPLETE", f"Sfaroot did not save its data ({detail}); it stays powered "

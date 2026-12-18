@@ -80,6 +80,9 @@ class RobotAgent:
         self.outbox = None  # Outbox: this robot's durable messages until the receiver confirms (ATH-301)
         self.inbox = None   # Inbox: durable messages this robot stored for a peer (ATH-301)
         self._to_confirm: list[str] = []
+        self.confirmer = {"R02": "R01", "R01": "GS"}.get(robot_id)  # who may clear this robot's outbox
+        self.sync_receiver = None  # SyncReceiver: Jaafar's verified copy of Sfaroot's files (ATH-303)
+        self._sync_sent: dict | None = None
         self.self_checked = False
         self.scout = None   # ScoutRole: Sfaroot in Operational Rescue (ATH-401)
         self.sortie = None  # SortieManager: Jaafar in Operational Rescue (ATH-401)
@@ -174,6 +177,11 @@ class RobotAgent:
             self.sortie.tick(now, self.dock_inputs, (pose.x_m, pose.y_m, pose.yaw_rad), moving)
         if self.mission:
             self.mission.track(self.hw.read_distance())
+        if self.scout:
+            self.scout.sample(now)
+            self.scout.sync_tick()
+        if self.sync_receiver:
+            self._sync_tick()
         if self.scout and self.scout.drive(now):
             return
         if not self.active:
@@ -497,11 +505,19 @@ class RobotAgent:
             self.inbox.store(message)  # committed to disk before it is confirmed; duplicates confirmed again
             if message["msg_id"] not in self._to_confirm:
                 self._to_confirm.append(message["msg_id"])
-        if kind == "sim.store.ack" and self.outbox is not None and payload["receiver"] == sender:
-            self.outbox.confirm(payload["msg_ids"])
+        if kind == "sim.store.ack":
+            if self.outbox is not None and sender == self.confirmer and payload["receiver"] == sender:
+                self.outbox.confirm(payload["msg_ids"])
             return
         if message["replayed"]:
             return  # buffered history: stored above, never treated as live state
+        if kind in ("sync.status", "sim.sync.request") and sender == "R01" and self.scout:
+            self.scout.on_sync(kind, payload)
+            return
+        if kind in ("sync.manifest", "sim.sync.chunk") and sender == "R02":
+            if self.sync_receiver is not None:
+                self._receive_sync(kind, payload)
+            return
         if self.sortie and sender == "R02":
             self.sortie.observe(kind, payload, message["session_id"])
         if kind != "sim.presence":  # presence may be an old retained will
@@ -514,6 +530,52 @@ class RobotAgent:
             self._lab_answered(payload)
         elif self.assignment and sender == self.assignment["robot"]:
             self._follow_assignment(kind, payload)
+
+    # ---- final sync, Jaafar's side (ATH-303) --------------------------------------
+    def _receive_sync(self, kind: str, payload: dict) -> None:
+        r = self.sync_receiver
+        if kind == "sync.manifest":
+            if not (self.sortie and self.sortie.state == "SYNCING"):
+                return  # a manifest is taken only while the sortie is synchronising
+            if payload["manifest_id"] != r.manifest_id:
+                self._sync_sent = None
+                self.publish_event("SCOUT_SYNC_STARTED", "info",
+                                   f"manifest of {len(payload['files'])} files from Sfaroot")
+            self._request(r.start(payload["manifest_id"], payload["files"]))
+            self._sync_status(force=True)  # also answers a repeated manifest
+        elif payload["manifest_id"] == r.manifest_id:
+            r.chunk(payload["manifest_id"], payload)
+            self._sync_status()
+
+    def _request(self, file_ids: list[str]) -> None:
+        for i in range(0, len(file_ids), 50):
+            self._send(self.builder.build("sim.sync.request", {"manifest_id": self.sync_receiver.manifest_id,
+                                                               "file_ids": file_ids[i:i + 50]}))
+
+    def _sync_tick(self) -> None:
+        r = self.sync_receiver
+        if r.manifest_id and self._sync_sent and self._sync_sent["phase"] == "transferring":
+            self._request(r.due())  # silent or mismatched files are asked for again
+            self._sync_status()
+
+    def _sync_status(self, force: bool = False) -> None:
+        r = self.sync_receiver
+        status = r.status()
+        if status == self._sync_sent and not force:
+            return
+        if status["phase"] in ("complete", "incomplete") and (self._sync_sent or {}).get("phase") != status["phase"]:
+            self.publish_event("SCOUT_SYNC_COMPLETE" if status["phase"] == "complete" else "SCOUT_SYNC_INCOMPLETE",
+                               "info" if status["phase"] == "complete" else "critical",
+                               f"{status['required_verified']} of {status['required_total']} files verified on Jaafar"
+                               + (f", {r.mismatches()} checksum or size mismatches resent" if r.mismatches() else ""))
+        self._sync_sent = status
+        self._send(self.builder.build("sync.status", status))
+        if self.sortie:
+            self.sortie.sync = {"manifest_id": status["manifest_id"], "phase": status["phase"],
+                                "required_total": status["required_total"],
+                                "required_verified": status["required_verified"],
+                                "failed": len(status["failed_file_ids"]), "mismatches": r.mismatches()}
+            self.sortie.changed()
 
     def _answer_lab(self, request: dict) -> None:
         payload = request["payload"]
@@ -661,8 +723,11 @@ class RobotAgent:
         self._send(self.builder.build(kind + ".ack", payload))
 
     def publish_event(self, code: str, severity: str, detail: str) -> None:
-        self._send(self.builder.build("event", {
-            "event_id": str(uuid.uuid4()), "code": code, "severity": severity, "detail": detail}))
+        message = self.builder.build("event", {
+            "event_id": str(uuid.uuid4()), "code": code, "severity": severity, "detail": detail})
+        if self.scout:
+            self.scout.log_event(message)  # into the sortie's own event file, synced at docking
+        self._send(message)
 
     def _publish_state(self, previous: str | None, reason: str) -> None:
         self._due["state"] = self.now + STATE_PERIOD_S
