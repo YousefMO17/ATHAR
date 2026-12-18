@@ -16,7 +16,7 @@ from jsonschema import Draft202012Validator
 ROOT = Path(__file__).resolve().parents[1]
 V1_SCHEMA = ROOT / "communication" / "schemas" / "athar-message-v1.schema.json"
 SIM_SCHEMA = ROOT / "simulation" / "schemas" / "athar-sim-v1.schema.json"
-SIM_VERSION = "sim-1.3"
+SIM_VERSION = "sim-1.4"
 
 PRIORITY = {
     "command": "critical",
@@ -29,6 +29,8 @@ PRIORITY = {
     "sim.lab.response": "normal",
     "sim.lab.result": "normal",
     "sim.sortie": "operational",
+    "sim.store.ack": "operational",
+    "sim.buffer": "normal",
     "state.sortie": "operational",
     "state.robot": "operational",
     "event": "operational",

@@ -15,6 +15,7 @@ from communication.contracts import MessageBuilder, parse_ts, topic, validate
 from communication.transport import Transport
 from robotics.hardware import RobotHardware
 from robotics.mission import MissionError, WaypointMission
+from communication.durable import data_class
 from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
 from robotics.scout import SCOUT_COMMANDS
 from robotics.sortie import DockInputs, SortieError
@@ -75,7 +76,10 @@ class RobotAgent:
         self.assignment: dict | None = None  # scout assignment sent by this robot (R01)
         self._acks: OrderedDict[str, tuple[str, dict]] = OrderedDict()
         self._low_battery = False
-        self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0, "mission": 0.0, "sortie": 0.0}
+        self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0, "mission": 0.0, "sortie": 0.0, "buffer": 0.0}
+        self.outbox = None  # Outbox: this robot's durable messages until the receiver confirms (ATH-301)
+        self.inbox = None   # Inbox: durable messages this robot stored for a peer (ATH-301)
+        self._to_confirm: list[str] = []
         self.self_checked = False
         self.scout = None   # ScoutRole: Sfaroot in Operational Rescue (ATH-401)
         self.sortie = None  # SortieManager: Jaafar in Operational Rescue (ATH-401)
@@ -231,6 +235,10 @@ class RobotAgent:
             self.publish_mission(droppable=True)
         if self.sortie and self._is_due("sortie", MISSION_PERIOD_S):
             self.publish_sortie(droppable=True)
+        if (self.outbox or self.inbox) and self._is_due("buffer", MISSION_PERIOD_S):
+            self._send(self.builder.build("sim.buffer", {
+                "sim_time_s": round(self.now, 6), "outbox": self.outbox.stats() if self.outbox else None,
+                "inbox": self.inbox.stats() if self.inbox else None}), droppable=True)
 
     def _is_due(self, key: str, period: float) -> bool:
         if self.now + EPS < self._due[key]:
@@ -461,9 +469,13 @@ class RobotAgent:
             if self.scout:
                 self.scout.cancel("link to the broker lost")
             self._cancel_active("stopped", "link to the broker lost")
-            if self.mission and self.mission.running:
+            paused = bool(self.mission and self.mission.running)
+            if paused:
                 self.mission.pause(self.now, "paused: link to the broker lost")
             self.hw.stop()
+            if self.outbox is not None:  # kept and delivered after reconnection (ATH-301)
+                self.publish_event("LINK_LOST", "warning", f"lost the broker at {self.now:.2f} s"
+                                   + ("; mission paused" if paused else ""))
         else:
             self._publish_state(None, "link restored")
             self.publish_mission()
@@ -481,6 +493,15 @@ class RobotAgent:
         sender, payload, kind = message["sender_id"], message["payload"], message["type"]
         if sender == self.robot_id:
             return
+        if self.inbox is not None and sender == "R02" and data_class(message):
+            self.inbox.store(message)  # committed to disk before it is confirmed; duplicates confirmed again
+            if message["msg_id"] not in self._to_confirm:
+                self._to_confirm.append(message["msg_id"])
+        if kind == "sim.store.ack" and self.outbox is not None and payload["receiver"] == sender:
+            self.outbox.confirm(payload["msg_ids"])
+            return
+        if message["replayed"]:
+            return  # buffered history: stored above, never treated as live state
         if self.sortie and sender == "R02":
             self.sortie.observe(kind, payload, message["session_id"])
         if kind != "sim.presence":  # presence may be an old retained will
@@ -606,9 +627,27 @@ class RobotAgent:
 
     # ---- publishing --------------------------------------------------------
     def _send(self, message: dict, droppable: bool = False) -> None:
-        self.transport.publish(
-            topic(self.builder.mission_id, self.robot_id, message["type"]),
-            json.dumps(message, separators=(",", ":")).encode(), droppable=droppable)
+        route = topic(self.builder.mission_id, self.robot_id, message["type"])
+        durable = self.outbox is not None and data_class(message) is not None
+        if durable and not self.outbox.put(message, route):
+            return  # refused by the class limit; counted in the outbox statistics
+        sent = self.transport.publish(route, json.dumps(message, separators=(",", ":")).encode(), droppable=droppable)
+        if durable and sent:
+            self.outbox.sent(message["msg_id"])  # stays until the receiver's application confirms it
+
+    REPLAY_PER_TICK = 5  # rate limit for sending buffered history (CR-11)
+
+    def flush_durable(self) -> None:
+        """Send buffered history that is due, and confirm what this robot has stored. Called each tick."""
+        if not self.transport.status().connected:
+            return
+        if self.outbox:
+            for msg_id, route, message in self.outbox.due(self.REPLAY_PER_TICK):
+                if self.transport.publish(route, json.dumps(message, separators=(",", ":")).encode()):
+                    self.outbox.sent(msg_id)
+        if self._to_confirm:
+            ids, self._to_confirm = self._to_confirm[:100], self._to_confirm[100:]
+            self._send(self.builder.build("sim.store.ack", {"receiver": self.robot_id, "msg_ids": ids}))
 
     def _ack(self, kind: str, command_id: str, status: str, reason: str | None = None,
              detail: str = "") -> None:

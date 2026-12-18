@@ -70,6 +70,8 @@ class Core:
         self.tick = 0
         self.scenario: Scenario = next((s for s in BUILTIN if s.id == self.preferences.start_scenario), BUILTIN[0])
         self.sortie_faults = SortieFaults()  # simulated sortie failures in force (ATH-401)
+        self._seen_events: OrderedDict[str, None] = OrderedDict()
+        self.replayed = {r: 0 for r in ROBOTS}
         self.config: SimConfig = self.preferences.apply_to(self.scenario.config)
         self.experiment: dict = {}
         self._script: list = []
@@ -918,6 +920,16 @@ class Core:
                                        "at": utc_now()}
             self._log_message("in", robot_id, "GS", route, message, [], len(raw))
             return
+        if message["replayed"]:
+            # Buffered history sent after a link loss or restart (ATH-301): shown and logged as
+            # replayed, never applied to the robot's live state.
+            self._log_message("in", robot_id, "GS", route, message, [], len(raw))
+            self._record("messages", message)
+            self.replayed[robot_id] += 1
+            if message["type"] == "event" and self._first_event(message["msg_id"]):
+                p = message["payload"]
+                self._event(p["code"], p["severity"], f"replayed, from {message['ts']}: {p['detail']}", origin=robot_id)
+            return
         record = self.records[robot_id]
         if not record.ingest(message):
             return
@@ -928,7 +940,7 @@ class Core:
         if message["type"] == "telemetry.pose":
             self._counter += 1
             self._record("telemetry", record.sample(self._counter))
-        elif message["type"] == "event":
+        elif message["type"] == "event" and self._first_event(message["msg_id"]):
             self._event(payload["code"], payload["severity"], payload["detail"], origin=robot_id)
         elif message["type"] in ("command.ack", "sim.command.ack"):
             if command := self.commands.get(payload["command_id"]):
@@ -944,6 +956,15 @@ class Core:
             self._lab_finished(payload["request_id"], payload["outcome"], payload["rtt_ms"],
                                payload.get("detail", ""))
         self._follow_history(robot_id, message["type"], payload)
+
+    def _first_event(self, msg_id: str) -> bool:
+        """An event is shown once, however often it is retransmitted."""
+        if msg_id in self._seen_events:
+            return False
+        self._seen_events[msg_id] = None
+        while len(self._seen_events) > 5000:
+            self._seen_events.popitem(last=False)
+        return True
 
     # ---- mission history ---------------------------------------------------
     def _open_history(self, params: dict, robot: str, coordinator: str, command_id: str) -> None:
@@ -1112,6 +1133,9 @@ class Core:
                              for c in self.commands.values() if c["name"] != "RENEW_LEASE"][-40:],
                 "history": list(self.history),
                 "profile": self.config.sortie.profile,
+                "buffers": {r: {"report": self.records[r].payload("sim.buffer"),
+                                "age_s": self.records[r]._age("sim.buffer"),
+                                "replayed_seen_by_gs": self.replayed[r]} for r in ROBOTS},
                 "sortie": self.sortie_view(),
                 "network": self.network_view(),
                 "recording": {k: recording[k] for k in ("id", "started_at", "size_bytes", "counts")}
