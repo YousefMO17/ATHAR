@@ -1,6 +1,6 @@
 # تقرير هندسي نهائي: ATHAR، مرحلة المحاكاة والسوفتوير
 
-**التاريخ:** 2026-12-18 (اتحدّث بعد الـ merge على `main`)
+**التاريخ:** 2026-12-18، اتحدّث 2026-12-19 بعد الـ merge وقرارات المالك
 **النطاق:** خارطة الطريق المعتمدة ("Updated Operational Requirements"، الأقسام 1 لـ 23، والتوضيحات بعدها).
 **مهم:** كل النتايج هنا **محاكاة** على كمبيوتر واحد (Windows)، ومعاها CI على Windows وUbuntu. ولا نتيجة فيهم اتقاست على عتاد حقيقي.
 
@@ -23,8 +23,8 @@
   - الأوامر عمرها ما بتستنى ورا الفيديو.
 - **History دائم، وExport CSV/JSON، وتقارير AR/EN (PDF عربي RTL)، و3D view مع تصدير GLB.**
 - **الاختبارات:** آخر تشغيل كامل على قمة الـ stack، وفيه كل اختبارات المتصفح: **337 passed**.
-- **الـ merge:** الـ PRs من #6 لـ #20 اتعملهم merge على `main` بموافقة المالك، و`main` دلوقتي عند `73888ce`.
-- **الـ CI:** كل PR عدّى على Windows وUbuntu قبل الـ merge بتاعه. CI على `main` بعد الـ merge: **ناجح** على Windows وUbuntu (GitHub Actions run 50388552108).
+- **الـ merge:** الـ PRs من #6 لـ #21 اتعملهم merge على `main` بموافقة المالك، و`main` دلوقتي عند `3b28116` (#21 كان توثيق + تصليح اختبار).
+- **الـ CI:** كل PR عدّى على Windows وUbuntu قبل الـ merge بتاعه. CI على `main` بعد merge الكود (`73888ce`): **ناجح** على Windows وUbuntu (GitHub Actions run 50388552108).
 - **الـ merge وافق على الكود بس، مش على القرارات.** القرارات المستنية موافقة في [PENDING_DECISIONS.md](PENDING_DECISIONS.md).
 
 ---
@@ -36,7 +36,7 @@
 | ATH-501 | بيئات metric، ونافيجيشن بيحسب حجم الروبوت، وMap Library | Simulation verified | [#12](https://github.com/YousefMO17/ATHAR/pull/12), `54cf9c3` |
 | ATH-503 | خرايط Swiss Dwellings (20 دور حقيقي القياس) | Software verified (الداتا برّه Git) | [#13](https://github.com/YousefMO17/ATHAR/pull/13), `a16cd8b` |
 | ATH-502 | Exploration وLOCAL autonomy ونقطة الالتقاء | Simulation verified | [#14](https://github.com/YousefMO17/ATHAR/pull/14), `4de8247` |
-| ATH-601 | كاميرا محاكاة وclassifier وواجهة `ai_interfaces/` | Simulation verified؛ وSCTNet **Blocked** | [#15](https://github.com/YousefMO17/ATHAR/pull/15), `868c6e6` |
+| ATH-601 | كاميرا محاكاة وclassifier وواجهة `ai_interfaces/` | Simulation verified؛ وSCTNet **Deferred** للـ hardware integration (D-62) | [#15](https://github.com/YousefMO17/ATHAR/pull/15), `868c6e6` |
 | ATH-602 | Semantic observations ومراجعة المشغّل | Simulation verified | [#16](https://github.com/YousefMO17/ATHAR/pull/16), `8631717` |
 | ATH-603 | Adaptive comms وP0–P4 وedge engine وفريمات حقيقية | Simulation verified | [#17](https://github.com/YousefMO17/ATHAR/pull/17), `17a0cf2` |
 | ATH-402 | ملخص التشغيل وExploration History والـ Export | Software verified | [#18](https://github.com/YousefMO17/ATHAR/pull/18), `52ae176` |
@@ -120,10 +120,12 @@
 
 1. **مفيش SLAM:** المواقع معروفة بالظبط، والصفحات كلها مكتوب عليها كده.
 2. **الـ perception على features اصطناعية مش صور.** الـ classifier بيتعلم من توزيعات أنا اخترعتها. مفيش أي ادعاء بدقة حقيقية.
-3. **SCTNet حالته Blocked**، لسببين:
-   - الـ simulator مابيطلعش صور RGB يقدر يشتغل عليها.
-   - الـ environment المعزول (PyTorch + mmsegmentation) مش متسطب.
-   الـ adapter بيقول كده وعمره ما بيجاوب بداله.
+3. **SCTNet حالته Deferred** لمرحلة الـ hardware integration (قرار المالك، D-62):
+   - الموديل النهائي بتاع الـ AI team هيشتغل على الـ Raspberry Pi، مش على لابتوب الـ ground station، ومش هيتسطب على اللابتوب.
+   - الـ classifier المحاكى فاضل بديل للـ perception في الـ software integration والمحاكاة.
+   - ATHAR Command Center مش معتمد على SCTNet خالص (اختبار بيتأكد إن PyTorch وmmsegmentation مش في الـ requirements).
+   - في ATH-604 اتعملت **واجهة perception مستقلة عن الموديل** (`athar-model-detections-1` وlabel maps)، وكل ملاحظة دلالية فيها `source` = simulated أو hardware. موديل الـ Pi هيدخل من نفس الواجهة من غير ما الداشبورد أو الرسايل أو التقارير يتغيروا.
+   - **الـ hardware inference لسه مش verified**: مفيش أي output حقيقي من موديل اتشغّل عليها لحد دلوقتي.
 4. **CubiCasa5K حالته Blocked:** التحميل (5.47 GB) وقف عند 65 MB. البديل الأساسي هو Swiss Dwellings.
 5. **الكاميرا شايفة 90° لقدام بس.** علشان كده الروبوت بيلف يبص تاني على أي شخص أو خطر محتمل ماشافهوش غير مرة. ده بيقلل اللي بيفوتنا، بس مش بيضمن إن مفيش حاجة هتفوت.
 6. **مقارنة raw مع semantic:**
@@ -133,7 +135,7 @@
 8. **الـ PDF محتاج Playwright وChrome** (dev dependency). من غيرهم الـ PDF بيرجع 503 ومعاه السبب، والصيغ التانية شغالة عادي.
 9. **الـ 3D:** viewer بسيط بتاعي، لأن three.js مش dependency متوافق عليها. الحيطان المايلة شكلها "مدرّج" بسبب الـ grid اللي مقاسه 5 سم.
 10. **غلطة اتعملت واتصلحت:** ملف الموديل المتدرب (2.6 MB) اتعمله commit بالغلط على فرع ATH-502، واتشال في الـ commit اللي بعده. بعد الـ merge بقى جزء من تاريخ `main` (مش في آخر نسخة من الملفات)، وده مش secret. **التاريخ ماتعادش كتابته، وماحصلش force-push**، زي ما طلبت.
-11. **SCTNet لسه Blocked ومش متكامل.** مفيش أي نتيجة هنا من موديل الـ AI team.
+11. **SCTNet مش متكامل (Deferred).** مفيش أي نتيجة هنا من موديل الـ AI team.
 12. **مفيش أي حاجة Hardware verified.** كل النتايج محاكاة أو سوفتوير على كمبيوتر واحد. وCubiCasa5K لسه Blocked.
 
 ---
@@ -200,12 +202,31 @@
 
 ---
 
-## 9. محتاج قرارك
+## 9. قرارات المالك (2026-12-18) وإزاي اتنفذت
 
-1. **القرارات:** الـ merge ماوافقش على أي قرار. القائمة كاملة بالنص الحرفي في [PENDING_DECISIONS.md](PENDING_DECISIONS.md):
-   - **8 Proposed** محتاجين رأيك: D-27، D-30، D-31، D-36، D-39، D-40، D-42، D-46.
-   - **3 Assumptions** هتتغير بقيم مقاسة لما العتاد ييجي: D-49، D-50، D-55.
-   - **22 implementation choice** قابلين للرجوع فيهم، ومستنيين تأكيدك: D-24، D-25، D-28، D-32 لـ D-35، D-37، D-38، D-41، D-43، D-47، D-48، D-51 لـ D-54، D-56 لـ D-60.
-2. **الأسئلة المفتوحة O-01 لـ O-15** (العتاد، مكان الـ mapping، مخرجات الـ AI team، قواعد المسابقة) لسه مفتوحة في `docs/DECISIONS.md`.
-3. **هل توافق تضيف three.js؟** (اختياري، viewer أحسن) **وهل نجهّز environment معزول لـ SCTNet؟** (تحميل كبير، ومحتاج صور).
-4. **ملف الموديل في التاريخ:** فاضل زي ما هو. مش هيتعمل rewrite ولا force-push.
+| القرار | الحالة | اللي اتعمل في الكود والوثائق |
+|---|---|---|
+| D-27، D-30، D-36 | Accepted للمعمارية الحالية (سوفتوير ومحاكاة) | من غير تغيير |
+| D-31 | Accepted | اتأكدت إنه متسق: جعفر يقدر يبعت لسفروت STOP وأوامر المهمة وأوامر دورة الحياة `SCOUT_DEPLOY`/`SCOUT_RETURN`/`SCOUT_SHUTDOWN` بس، والـ ACL بتاع الـ broker بيمنع غير كده. عمره ما يسوق سفروت يدوي |
+| D-39 | **مش مقبول**، واتشال لصالح D-61 | قبل كده، في الـ sortie اليدوي، جعفر كان واقف طول الخروج. دلوقتي في **كل** sortie: جعفر حر وسفروت بيستكشف، وواقف وقت الـ deploy ومن لحظة الـ recall لحد آخر الـ docking. والـ recall مايبدأش غير وجعفر واقف (أو بيستنى `SCOUT_RECALL_WAITING`). عليه اختبار |
+| D-40 | Accepted كسياسة محاكاة متحفظة | ARCHITECTURE 4.2 مكتوب فيه إن جدول السلوك هو هدف العتاد، وهيتراجع وقت الـ integration |
+| D-42 | Accepted للمحاكاة بشرط | الشرط اتنفذ فعلًا: الـ shutdown مايتبعتش غير وسفروت جوه الـ bay والـ lock شغال. غير كده بيتسجل `SCOUT_SHUTDOWN_REFUSED` والحالة بتبقى MECH_FAULT. الـ events محفوظة. الـ dock contacts الحقيقية مش verified. عليه اختبار |
+| D-46 | Accepted كحل مؤقت | فضلت الحاجات دي زي ما هي: الـ integrity (size + SHA-256)، والـ atomic writes، والداتا الدائمة، والفشل الصريح. نقل الملفات الكبيرة هيتراجع على العتاد |
+| D-49، D-50، D-55 | Accepted **كافتراضات محاكاة مؤقتة بس** | مكتوب في كل مكان إنها مش مواصفات عتاد |
+| D-62 | Accepted (توضيح المالك) | SCTNet Deferred للـ Pi، وواجهة الـ perception المستقلة اتعملت في ATH-604 |
+
+**لسه مستني رأيك:** 22 implementation choice، وكل واحد معاه نصه الحرفي وتأثيره العملي في [IMPLEMENTATION_CHOICES_REVIEW.md](IMPLEMENTATION_CHOICES_REVIEW.md). ماعلّمتش ولا واحد منهم Accepted. والأسئلة المفتوحة من O-01 لـ O-15 لسه مفتوحة.
+
+**ملف الموديل في التاريخ:** فاضل زي ما هو. مفيش rewrite ولا force-push.
+
+## 10. Checkpoint
+
+| البند | الحالة |
+|---|---|
+| `main` | `3b28116`، فيه كل الـ PRs من #6 لـ #21 |
+| CI على `main` بعد merge التوثيق (#21) | **ناجح** على Windows وUbuntu (`3b28116`، GitHub Actions run 50397708009) |
+| ATH-406 (قرارات المالك في الكود والوثائق) | PR مفتوح، مستني موافقتك |
+| ATH-604 (واجهة الـ perception المستقلة، contract sim-1.9) | PR مفتوح فوق ATH-406، مستني موافقتك |
+| Hardware verified | ولا حاجة |
+| Blocked | CubiCasa5K |
+| Deferred | SCTNet على الـ Raspberry Pi، والـ hardware inference |
