@@ -27,6 +27,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-602 | Semantic observations: tracks, durable `sim.semantic`, fusion, operator review, raw-vs-semantic bytes, evaluation, dashboard | Owner directive 2026-12-18 (spec sections 8-9); `docs/SEMANTIC.md` | In review |
 | ATH-603 | Adaptive communication: token bucket, P0-P4, LOW/MEDIUM/HIGH/AUTO network simulation, edge decision engine, simulated camera frames | Owner directive 2026-12-18 (spec section 10); `docs/ADAPTIVE_COMMS.md` | In review |
 | ATH-402 | Unified dashboard summary and persistent Exploration History with CSV/JSON export | Owner directive 2026-12-18 (spec sections 11-12); `docs/HISTORY.md` | In review |
+| ATH-403 | Mission reports: deterministic JSON/CSV/HTML/PDF, English and Arabic RTL, partial reports | Owner directive 2026-12-18 (spec section 15); `docs/REPORTS.md` | In review |
 
 ## Owner and team inputs
 
