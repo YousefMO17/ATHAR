@@ -248,6 +248,15 @@ Version 1.8 (ATH-603, [ADAPTIVE_COMMS](ADAPTIVE_COMMS.md)) adds two types, both 
   Frames are never durable and never replayed.
 - `sim.edge`: the robot's edge decision engine (mode, last decisions) and its P0-P4 sending statistics (sent, bytes, queued, waits, drops).
 
+Version 1.9 (ATH-604, D-62, [PERCEPTION](PERCEPTION.md#model-independent-interface-ath-604-d-62)) adds two required fields to `sim.semantic`:
+
+- `source`: `simulated` (ATHAR's simulated classifier) or `hardware` (a model running on the robot, for example on the Raspberry Pi);
+- `model_version`: the model's version, or null.
+
+Tracks and ATHAR Core's fused entries never mix the two sources. Inside a robot, any model's output
+for one frame is an `athar-model-detections-1` document (`ai_interfaces/schemas/model-detections.schema.json`).
+It is a local interface between the model and the robot software, not an MQTT message.
+
 | Needed | Used now | Proposed for v1 later |
 |---|---|---|
 | Bounded manual motion | `sim.command` `MOVE`, `RENEW_LEASE`, `SET_SPEED` | Add the three names to `command` |

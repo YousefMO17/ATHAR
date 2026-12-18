@@ -1,5 +1,5 @@
 {
-  "schema_version": "sim-1.8",
+  "schema_version": "sim-1.9",
   "msg_id": "00000000-0000-4000-8000-000000000023",
   "type": "sim.lab.result",
   "sender_id": "R01",

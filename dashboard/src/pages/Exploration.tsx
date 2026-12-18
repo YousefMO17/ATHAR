@@ -138,11 +138,12 @@ function SemanticPanel({ state }: { state: State }) {
       possible person until you review it. Application-level semantic messaging, not physical-layer semantic communication.</>}>
       {view.entries.length === 0 ? <p className="empty">Nothing observed yet.</p> : (
         <table className="table semantic-table" data-testid="semantic-table">
-          <thead><tr><th>Entry</th><th>Status</th><th>Position</th><th>Observed by</th><th>Detections</th><th>Operator review</th></tr></thead>
+          <thead><tr><th>Entry</th><th>Source</th><th>Status</th><th>Position</th><th>Observed by</th><th>Detections</th><th>Operator review</th></tr></thead>
           <tbody>
             {view.entries.map((e) => (
               <tr key={e.id} data-testid={`semantic-row-${e.id}`}>
-                <td><b>{e.label}</b></td><td>{e.status}</td><td>({e.x_m.toFixed(2)}, {e.y_m.toFixed(2)}) m</td>
+                <td><b>{e.label}</b></td>
+                <td><span className={`source-badge ${e.source}`} data-testid={`semantic-source-${e.id}`}>{e.source}</span></td><td>{e.status}</td><td>({e.x_m.toFixed(2)}, {e.y_m.toFixed(2)}) m</td>
                 <td>{e.observers.join(", ")}</td><td>{e.observations}</td>
                 <td>{e.class === "person" ? <>
                   <button onClick={() => review(e.id, "confirmed")} disabled={e.review?.verdict === "confirmed"}>Confirm victim</button>

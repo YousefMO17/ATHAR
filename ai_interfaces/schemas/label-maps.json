@@ -1,0 +1,10 @@
+{
+  "athar-sim-classes-1": {
+    "description": "ATHAR's simulated classifier already uses ATHAR's classes.",
+    "map": {"person": "person", "hazard": "hazard", "object": "object", "background": "background"}
+  },
+  "example-hardware-labels-1": {
+    "description": "EXAMPLE ONLY, not the AI team's model: how a hardware model's own labels would be mapped. The real map comes from the AI team at hardware integration (O-05).",
+    "map": {"human": "person", "fire": "hazard", "smoke": "hazard", "debris": "object", "furniture": "object", "floor": "background", "wall": "background"}
+  }
+}

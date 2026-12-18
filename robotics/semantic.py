@@ -28,6 +28,8 @@ class Track:
         self.size_m = det["size_m"]
         self.first_s = self.last_s = det["sim_time_s"]
         self.backend = det["backend"]
+        self.source = det.get("source", "simulated")   # simulated and hardware never share a track (D-62)
+        self.model_version = det.get("model_version")
         self.sent: tuple | None = None
         self.add(det)
 
@@ -56,7 +58,8 @@ class Track:
         return {"track_id": self.id, "observer": robot_id, "class": self.cls, "label": label, "status": self.status,
                 "x_m": round(self.x, 3), "y_m": round(self.y, 3), "size_m": round(self.size_m, 3),
                 "observations": self.n, "votes": dict(self.votes), "best_confidence": round(self.best_confidence, 4),
-                "first_seen_s": round(self.first_s, 3), "last_seen_s": round(self.last_s, 3), "backend": self.backend}
+                "first_seen_s": round(self.first_s, 3), "last_seen_s": round(self.last_s, 3), "backend": self.backend,
+                "source": self.source, "model_version": self.model_version}
 
 
 class SemanticMap:
@@ -69,7 +72,8 @@ class SemanticMap:
 
     def add(self, detections: list[dict]) -> None:
         for det in detections:
-            near = min(self.tracks, key=lambda t: math.dist((t.x, t.y), (det["x_m"], det["y_m"])), default=None)
+            same = [t for t in self.tracks if t.source == det.get("source", "simulated")]
+            near = min(same, key=lambda t: math.dist((t.x, t.y), (det["x_m"], det["y_m"])), default=None)
             if near and math.dist((near.x, near.y), (det["x_m"], det["y_m"])) <= ASSOCIATE_M:
                 near.add(det)
             else:

@@ -1,0 +1,4 @@
+{"format": "athar-model-detections-1", "source": "hardware", "model_id": "example-pi-model", "model_version": "0.0-example",
+ "label_map_id": "example-hardware-labels-1", "frame_time_s": 3.0, "inference_ms": 41.0,
+ "detections": [{"label": "human", "confidence": 0.71, "bearing_rad": -0.3, "range_m": 3.1, "width_rad": 0.12},
+                {"label": "smoke", "confidence": 0.55, "bearing_rad": 0.4, "range_m": 5.0, "width_rad": 0.5}]}

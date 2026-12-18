@@ -876,7 +876,7 @@ class Core:
             "possible_persons": sum(1 for e in people if e["status"] == "observed"),
             "confirmed_victims": sum(1 for e in people if (e.get("review") or {}).get("verdict") == "confirmed"),
             "rejected": sum(1 for e in entries if (e.get("review") or {}).get("verdict") == "rejected"),
-            "semantic_entries": [{k: e[k] for k in ("id", "class", "label", "status", "x_m", "y_m", "observers")}
+            "semantic_entries": [{k: e[k] for k in ("id", "class", "label", "status", "source", "x_m", "y_m", "observers")}
                                  for e in entries],
             "link_profile": self.link_profile,
             "frames": {r: dict(s) for r, s in self.frame_stats.items()},
@@ -957,7 +957,7 @@ class Core:
             "possible_persons": sum(1 for e in people if e["status"] == "observed"),
             "confirmed_victims": sum(1 for e in people if (e.get("review") or {}).get("verdict") == "confirmed"),
             "rejected": sum(1 for e in entries if (e.get("review") or {}).get("verdict") == "rejected"),
-            "semantic_entries": [{k: e[k] for k in ("id", "class", "label", "status", "x_m", "y_m", "observers")}
+            "semantic_entries": [{k: e[k] for k in ("id", "class", "label", "status", "source", "x_m", "y_m", "observers")}
                                  for e in entries],
             "updated_at": utc_now()})
         self._persist("explorations", record["exploration_id"], record)

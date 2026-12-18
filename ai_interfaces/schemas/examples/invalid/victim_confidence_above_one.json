@@ -1,0 +1,2 @@
+{"format": "athar-model-detections-1", "source": "hardware", "model_id": "m", "model_version": "1", "label_map_id": "example-hardware-labels-1",
+ "frame_time_s": 1.0, "detections": [{"label": "human", "confidence": 1.4, "bearing_rad": 0.0, "range_m": 2.0, "width_rad": 0.1}]}

@@ -543,3 +543,7 @@ ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 /* 3D view (ATH-404) */
 .view3d canvas.viewer { width: 100%; height: 520px; display: block; border-radius: 6px; cursor: grab; touch-action: none; }
 .view3d button.on { background: #233a63; border-color: #4d82ea; }
+/* Perception source (D-62): simulated and hardware observations never look alike */
+.source-badge { font-size: 11px; padding: 1px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.03em; }
+.source-badge.simulated { background: #3a3320; color: #f0c674; border: 1px solid #6b5a2a; }
+.source-badge.hardware { background: #17351f; color: #7fd19a; border: 1px solid #2e6b42; }
