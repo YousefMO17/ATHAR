@@ -83,17 +83,28 @@ whichever is selected.
 
 ## Local guard (D-54)
 
-Before each forward step, the robot checks every 5 cm cell up to 0.15 m ahead on its own fine map.
-It refuses to move to where a wall it has seen, or a cell it has not seen, would be closer than its
-footprint radius and no farther than now. Distances are measured from cell centres, like the
-simulator's contact rule.
+Before each forward step, the robot checks every grid cell its path crosses up to 0.15 m ahead, on
+its own map. It uses the same chamfer clearance as the simulator's contact rule, computed on a small
+window of its own map; cells it has not seen count as walls. It does not move where that clearance
+is below its footprint radius and no larger than where it stands.
 
-- After a stop, the robot first gets back onto the start of its new path.
-- If the guard keeps blocking for 20 s, the target is reported blocked, with the reason.
-- Path vertices are followed within 0.08 m, so the robot does not cut corners.
+After a stop:
 
-It was revised after a corner contact and a stall at a narrow passage, both found in testing. It is
-a software check, not a bumper and not a safety function.
+1. the robot first moves to the roomiest point within 0.15 m that it can reach without getting
+   closer to anything;
+2. then it plans again;
+3. if the guard keeps blocking for 20 s, the target is reported blocked, with the reason.
+
+Path vertices are followed within 0.08 m.
+
+The guard was revised twice after defects found in testing:
+
+- **ATH-402:** a door-jamb contact and a stall.
+- **ATH-407:** a property test over 40,000 poses found steps the guard allowed and the simulated
+  body refused (straight-line versus chamfer distance, and 5 cm sampling). Separately, Sfaroot
+  stalled 14 cm off the centre of the 0.45 m opening.
+
+It is a software check, not a bumper and not a safety function.
 
 ## Evaluation (engineer only)
 
