@@ -30,6 +30,7 @@ class Navigator:
         self.goal: tuple[float, float] | None = None
         self.path: list[tuple[float, float]] = []
         self.status = "idle"                # idle, following, arrived, unreachable
+        self.reason = ""                    # why a goal is unreachable
         self.replans = 0
 
     # ---- map ------------------------------------------------------------------------
@@ -63,7 +64,7 @@ class Navigator:
             return 0.0, 0.0, remaining
         while len(self.path) > 1 and math.dist(here, self.path[0]) <= VERTEX_TOLERANCE_M:
             self.path.pop(0)
-        target = self.path[0] if len(self.path) > 1 else goal
+        target = self.path[0]
         linear, angular, _ = go_to(pose, target, speed, turn)
         if len(self.path) > 1 and linear == 0.0 and angular == 0.0:
             self.path.pop(0)  # reached an intermediate vertex exactly
@@ -78,13 +79,22 @@ class Navigator:
     def _replan(self, here, goal) -> None:
         self.goal = goal
         self.replans += 1
-        path = self.planner().plan(here, goal)
-        if path is None:
+        planner = self.planner()
+        if not planner.traversable(*goal):
+            # the planner could end near the goal, but the robot can never stand on it: say so
+            # instead of driving the last stretch into a wall
             self.path, self.status = [], "unreachable"
+            self.reason = "the target is too close to a wall or obstacle for this robot's footprint" \
+                if self.knowledge == "known" or planner.grid.value(*goal) != -1 else "the target is in unexplored space"
+            return
+        path = planner.plan(here, goal)
+        if path is None:
+            self.path, self.status, self.reason = [], "unreachable", "no path to the target on the robot's map"
         else:
-            self.path, self.status = path[1:] or [goal], "following"
+            # follow every planned vertex, then the last short leg from the goal cell's centre to the goal
+            self.path, self.status, self.reason = path[1:] + [goal], "following", ""
 
     def view(self) -> dict:
         return {"knowledge": self.knowledge, "status": self.status, "goal": list(self.goal) if self.goal else None,
-                "path": [[round(x, 3), round(y, 3)] for x, y in self.path][:200], "replans": self.replans,
+                "path": [[round(x, 3), round(y, 3)] for x, y in self.path][:200], "replans": self.replans, "reason": self.reason,
                 "footprint_m": self.footprint.radius_m, "map_version": self.version}

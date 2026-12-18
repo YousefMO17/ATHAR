@@ -31,8 +31,9 @@ Jaafar 0.30 m and Sfaroot 0.12 m radius, plus a 0.05 m margin: simulation values
 
 ## Not done yet
 Robot-to-robot avoidance, range sensing, frontier exploration and evaluation are ATH-502/601.
-Dataset maps are ATH-503.
+Dataset maps: [MAP_DATASETS.md](MAP_DATASETS.md) (ATH-503).
 
 ## Evidence
 `tests/test_navigation.py` (14 tests, two of them with real robot processes and a real broker).
 Screenshot: `docs/screenshots/ath-501/known-map-go-to-kitchen.jpg` (Jaafar's trail goes through the kitchen door).
+Screenshot: `docs/screenshots/ath-501/swiss-dwellings-floor-12974.jpg` (a real 30 x 31 m floor, Jaafar following its plan).

@@ -134,7 +134,9 @@ export interface EnvironmentView {
 export interface MapSource { dataset: string; source_id: string | null; license: string; attribution: string; url: string | null }
 export interface MapGeometry {
   id: string; name: string; bounds: [number, number, number, number];
-  walls: { id: string; a: [number, number]; b: [number, number]; thickness: Dimension; height: Dimension }[];
+  outline: [number, number][] | null;
+  walls: { id: string; a: [number, number]; b: [number, number]; thickness: Dimension; height: Dimension;
+           polygon?: [number, number][] }[];
   openings: { id: string; kind: string; a: [number, number]; b: [number, number]; width: Dimension }[];
   rooms: { id: string; name: string; category: string; polygon: [number, number][] }[];
   obstacles: { id: string; kind: string; polygon: [number, number][]; height: Dimension }[];

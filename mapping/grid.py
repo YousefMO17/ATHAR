@@ -77,6 +77,17 @@ def _in_polygon(px, py, polygon) -> np.ndarray:
     return inside
 
 
+def _fill(mask, grid, px, py, polygon) -> None:
+    """Set the cells whose centres are inside `polygon`, testing only its bounding box."""
+    xs, ys = [p[0] for p in polygon], [p[1] for p in polygon]
+    r0, c0 = grid.cell(min(xs), min(ys))
+    r1, c1 = grid.cell(max(xs), max(ys))
+    r0, c0 = max(r0 - 1, 0), max(c0 - 1, 0)
+    r1, c1 = min(r1 + 2, mask.shape[0]), min(c1 + 2, mask.shape[1])
+    if r0 < r1 and c0 < c1:
+        mask[r0:r1, c0:c1] |= _in_polygon(px[r0:r1, c0:c1], py[r0:r1, c0:c1], polygon)
+
+
 def rasterise(env: Environment, resolution: float = DEFAULT_RESOLUTION_M) -> Grid:
     """Ground-truth occupancy of an environment. Doors and openings are carved out of the walls."""
     min_x, min_y, max_x, max_y = env.bounds
@@ -86,7 +97,15 @@ def rasterise(env: Environment, resolution: float = DEFAULT_RESOLUTION_M) -> Gri
     occupied = np.zeros((rows, cols), dtype=bool)
     if env.outline:
         occupied |= ~_in_polygon(px, py, env.outline)
+    elif env.rooms:  # no footprint given: only the rooms (and the doors carved below) are floor
+        floor = np.zeros((rows, cols), dtype=bool)
+        for r in env.rooms:
+            _fill(floor, grid, px, py, r.polygon)
+        occupied |= ~floor
     for w in env.walls:
+        if w.polygon:
+            _fill(occupied, grid, px, py, w.polygon)
+            continue
         lo, hi = min(w.a[0], w.b[0]), max(w.a[0], w.b[0])
         half = (w.thickness["value"] or DEFAULT_WALL_M) / 2
         box = (px >= lo - half - resolution) & (px <= hi + half + resolution) & \
@@ -105,50 +124,37 @@ def rasterise(env: Environment, resolution: float = DEFAULT_RESOLUTION_M) -> Gri
             ux, uy = (bx - ax) / length, (by - ay) / length
             along = (px[box] - ax) * ux + (py[box] - ay) * uy
             across = np.abs(-(px[box] - ax) * uy + (py[box] - ay) * ux)
-            carve = (along >= 0) & (along <= length) & (across <= 0.35)
+            depth = max(0.35, (o.depth_m or 0) / 2 + 0.05)
+            carve = (along >= 0) & (along <= length) & (across <= depth)
             occupied[box] &= ~carve
     for o in env.obstacles:
-        occupied |= _in_polygon(px, py, o.polygon)
+        _fill(occupied, grid, px, py, o.polygon)
     grid.data[occupied] = OCCUPIED
     return grid
 
 
-def clearance(grid: Grid, unknown_blocks: bool = True) -> np.ndarray:
-    """Distance in metres from each cell centre to the nearest blocking cell (brushfire, 8-connected,
-    chamfer weights 1 and sqrt 2). With `unknown_blocks`, unknown cells count as blocking, so a
-    planner never treats unexplored space as free."""
+def clearance(grid: Grid, unknown_blocks: bool = True, cap_m: float = 3.0) -> np.ndarray:
+    """Distance in metres from each cell centre to the nearest blocking cell (8-connected chamfer,
+    weights 1 and sqrt 2, the same metric as a brushfire), capped at `cap_m`. Outside the grid counts
+    as blocking half a cell away. With `unknown_blocks`, unknown cells count as blocking, so a planner
+    never treats unexplored space as free."""
     blocking = grid.data == OCCUPIED
     if unknown_blocks:
         blocking |= grid.data == UNKNOWN
+    cap = cap_m / grid.resolution
+    dist = np.pad(np.where(blocking, 0.0, cap), 1, constant_values=-0.5)
+    inner = (slice(1, -1), slice(1, -1))
     rows, cols = grid.shape
-    dist = np.full((rows, cols), np.inf)
-    queue = deque()
-    for r, c in zip(*np.nonzero(blocking)):
-        dist[r, c] = 0.0
-        queue.append((r, c))
-    # border: outside the grid is blocking
-    for r in range(rows):
-        for c in (0, cols - 1):
-            if dist[r, c] > 0.5:
-                dist[r, c] = 0.5
-                queue.append((r, c))
-    for c in range(cols):
-        for r in (0, rows - 1):
-            if dist[r, c] > 0.5:
-                dist[r, c] = 0.5
-                queue.append((r, c))
-    steps = ((1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
-             (1, 1, 1.4142), (1, -1, 1.4142), (-1, 1, 1.4142), (-1, -1, 1.4142))
-    while queue:
-        r, c = queue.popleft()
-        d = dist[r, c]
+    steps = [(dr, dc, 1.0 if dr == 0 or dc == 0 else 1.4142)
+             for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc]
+    for _ in range(int(cap) + 2):
+        best = dist[inner].copy()
         for dr, dc, w in steps:
-            nr, nc = r + dr, c + dc
-            if 0 <= nr < rows and 0 <= nc < cols and dist[nr, nc] > d + w:
-                dist[nr, nc] = d + w
-                queue.append((nr, nc))
-    # cell distance to metres; a blocking cell's own half width is subtracted
-    return np.maximum(0.0, (dist - 0.5) * grid.resolution)
+            np.minimum(best, dist[1 + dr:1 + dr + rows, 1 + dc:1 + dc + cols] + w, out=best)
+        if np.array_equal(best, dist[inner]):
+            break
+        dist[inner] = best
+    return np.minimum(dist[inner], cap) * grid.resolution
 
 
 def reachable(free: np.ndarray, start: tuple[int, int]) -> np.ndarray:

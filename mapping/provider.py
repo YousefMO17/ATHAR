@@ -43,11 +43,19 @@ class DatasetCacheProvider:
     def __init__(self, folder: Path | None = None):
         self.folder = (folder or datasets_dir()) / "processed"
 
-    def ids(self) -> list[str]:
+    def _index(self) -> dict[str, dict]:
         index = self.folder / "catalog.json"
         if not index.exists():
-            return []
-        return [e["id"] for e in json.loads(index.read_text(encoding="utf-8"))["maps"]]
+            return {}
+        return {e["id"]: e for e in json.loads(index.read_text(encoding="utf-8"))["maps"]}
+
+    def ids(self) -> list[str]:
+        return list(self._index())
+
+    def validation(self, map_id: str) -> dict | None:
+        """Stats computed when the map was prepared; every listed map passed validation then."""
+        entry = self._index().get(map_id)
+        return {"ok": True, "problems": [], "stats": entry["stats"]} if entry and "stats" in entry else None
 
     def load(self, map_id: str) -> Environment:
         return Environment.load(self.folder / "maps" / f"{map_id}.json")
@@ -86,7 +94,8 @@ class MapCatalog:
     def entry(self, map_id: str) -> dict:
         if map_id not in self._entries:
             env = self.load(map_id)
-            report = validate(env)
+            provider = self._provider(map_id)
+            report = (getattr(provider, "validation", lambda _id: None)(map_id)) or validate(env)
             self._entries[map_id] = {
                 "id": env.id, "name": env.name, "provider": self._provider(map_id).name, "source": env.source,
                 "scale": env.scale, "revision": env.revision, "width_m": round(env.width, 3),

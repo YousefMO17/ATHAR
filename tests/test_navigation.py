@@ -142,3 +142,60 @@ def test_robot_software_never_imports_the_ground_truth():
         source = path.read_text(encoding="utf-8")
         assert not re.search(r"^\s*(from|import)\s+simulation\b", source, re.M), path.name
         assert "ground_truth=True" not in source and ".entities" not in source, path.name
+
+
+# ---- dataset maps (ATH-503); skipped where the datasets have not been prepared ---------------
+from mapping.datasets import min_rectangle, parse_polygon  # noqa: E402
+from mapping.provider import DatasetCacheProvider  # noqa: E402
+
+prepared = DatasetCacheProvider().ids()
+needs_maps = pytest.mark.skipif(not prepared, reason="datasets not prepared (scripts/prepare_maps.py)")
+
+
+def test_wkt_and_rectangle_helpers():
+    poly = parse_polygon("POLYGON ((0 0, 4 0, 4 0.2, 0 0.2, 0 0))")
+    assert poly == [(0, 0), (4, 0), (4, 0.2), (0, 0.2)]
+    _, axis, long_side, short = min_rectangle(poly)
+    assert abs(long_side - 4) < 1e-9 and abs(short - 0.2) < 1e-9 and abs(abs(axis[0]) - 1) < 1e-9
+    assert parse_polygon("POINT (1 2)") is None
+
+
+@needs_maps
+def test_prepared_maps_keep_their_metric_geometry():
+    catalog = MapCatalog()
+    for map_id in prepared:
+        env = catalog.load(map_id)
+        entry = catalog.entry(map_id)
+        assert entry["ready"] and env.scale["basis"] == "measured" and env.scale["meters_per_unit"] == 1.0
+        assert all(w.thickness["basis"] == "measured" for w in env.walls if w.thickness["value"])
+        raw = DatasetCacheProvider().load(map_id)
+        assert abs(raw.width - env.width) < 1e-3 and abs(raw.height - env.height) < 1e-3  # translated (0.1 mm rounding), never scaled
+        assert "person" not in entry["preview_svg"]
+
+
+@needs_maps
+@needs_broker
+def test_jaafar_navigates_a_dataset_floor(mqtt_core):
+    map_id = next(m for m in prepared if m.startswith("swiss-"))
+    mqtt_core.insert_map(map_id)
+    env = mqtt_core.maps.load(map_id)
+    nav = Planner(rasterise(env), JAAFAR)
+    start = (env.start["x"], env.start["y"])
+    goal = next(p for p in ((start[0] + dx, start[1] + dy) for dx in (2.5, -2.5, 0) for dy in (0, 2.5, -2.5))
+                if nav.traversable(*p) and nav.plan(start, p))
+    done = drive(mqtt_core, mqtt_core.send_command("R01", "GO_TO", {"x_m": round(goal[0], 2), "y_m": round(goal[1], 2)}), 90)
+    assert done["status"] == "completed", (done["detail"], goal, mqtt_core.snapshot()["robots"][0]["pose"], mqtt_core.snapshot()["robots"][0]["nav"], env.start)
+    assert not [e for e in mqtt_core.snapshot()["events"] if "collision" in e["detail"]]
+
+
+def test_a_target_against_a_wall_is_refused_not_driven_into():
+    from robotics.navigation import Navigator
+
+    class Pose:
+        x_m, y_m, yaw_rad = 2.0, 2.5, 0.0
+
+    nav = Navigator(rasterise(apartment_a01()), JAAFAR, "known")
+    linear, angular, _ = nav.steer(Pose(), (5.9, 4.0), 0.5, 1.0)  # 0.1 m from the solid kitchen wall
+    assert (linear, angular) == (0.0, 0.0) and nav.status == "unreachable" and "too close" in nav.reason
+    nav.steer(Pose(), (4.0, 2.5), 0.5, 1.0)
+    assert nav.status == "following" and nav.path[-1] == (4.0, 2.5)

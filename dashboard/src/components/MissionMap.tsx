@@ -50,18 +50,6 @@ function fit(points: Point[], width: number, height: number, margin: number): Vi
 
 /** The one map of the dashboard: Overview, Mission Control and the Communication Lab all use it.
  *  It only draws what robots report and what the operator plans; it never moves a robot. */
-/** A metric scale bar: the map is never resized, so one metre on screen is always one metre. */
-function ScaleBar(props: { scale: number; height: number }) {
-  const metres = [0.5, 1, 2, 5, 10, 20].find((m) => m * props.scale >= 60) ?? 50;
-  const px = metres * props.scale;
-  return (
-    <g className="scalebar" data-testid="scalebar" transform={`translate(12, ${props.height - 34})`}>
-      <line x1={0} y1={0} x2={px} y2={0} /><line x1={0} y1={-4} x2={0} y2={4} /><line x1={px} y1={-4} x2={px} y2={4} />
-      <text x={px / 2} y={-6} textAnchor="middle">{metres} m</text>
-    </g>
-  );
-}
-
 export function MissionMap(props: {
   robots: Robot[]; samples: Record<RobotId, Sample[]>; area: Simulation["area"];
   selected?: RobotId; draft?: Point | null;
@@ -215,6 +203,9 @@ export function MissionMap(props: {
 
         {geometry && on("floorplan") && (
           <g className="floorplan" data-testid="floorplan">
+            {geometry.outline && (
+              <polygon className="outline" points={geometry.outline.map(([x, y]) => toScreen({ x_m: x, y_m: y }).join(",")).join(" ")} />
+            )}
             {geometry.rooms.map((r) => (
               <polygon key={r.id} className="room" points={r.polygon.map(([x, y]) => toScreen({ x_m: x, y_m: y }).join(",")).join(" ")} />
             ))}
@@ -225,6 +216,10 @@ export function MissionMap(props: {
               </polygon>
             ))}
             {geometry.walls.map((w) => {
+              if (w.polygon) {
+                return <polygon key={w.id} className="wall-shape"
+                  points={w.polygon.map(([x, y]) => toScreen({ x_m: x, y_m: y }).join(",")).join(" ")} />;
+              }
               const [x1, y1] = toScreen({ x_m: w.a[0], y_m: w.a[1] });
               const [x2, y2] = toScreen({ x_m: w.b[0], y_m: w.b[1] });
               return <line key={w.id} className="wall" x1={x1} y1={y1} x2={x2} y2={y2}
@@ -251,7 +246,6 @@ export function MissionMap(props: {
             points={[[robot.pose.x_m, robot.pose.y_m], ...robot.nav.path]
               .map(([x, y]) => toScreen({ x_m: x, y_m: y }).map((v) => v.toFixed(1)).join(",")).join(" ")} />
         ))}
-        {geometry && <ScaleBar scale={view.scale} height={size.h} />}
 
         {on("trails") && ROBOT_IDS.map((id) => (
           <polyline key={id} className="trail" stroke={COLOR[id]} data-testid={`trail-${id}`}
