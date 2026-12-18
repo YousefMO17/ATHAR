@@ -510,3 +510,14 @@ ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .exploration .decisions li { margin-bottom: 6px; }
 .map image.discovered { image-rendering: pixelated; opacity: 0.92; }
 @media (max-width: 1100px) { .exploration .split { grid-template-columns: 1fr; } }
+
+/* Semantic observations (ATH-602): shape carries the class, text carries the label */
+.map .semantic text { font-size: 11px; fill: #e6edf6; paint-order: stroke; stroke: #0b1220; stroke-width: 3px; }
+.map .semantic circle, .map .semantic path, .map .semantic rect { stroke: #0b1220; stroke-width: 2px; }
+.map .semantic.person circle { fill: #e8606a; }
+.map .semantic.hazard path { fill: #f0a83c; }
+.map .semantic.object rect { fill: #8a97ab; }
+.map .semantic.candidate { opacity: 0.6; }
+.map .semantic.confirmed circle { stroke: #ffffff; stroke-width: 3px; }
+.map .semantic.rejected { opacity: 0.35; }
+.exploration .semantic-table td button { padding: 2px 8px; margin-right: 4px; }

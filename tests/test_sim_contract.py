@@ -26,6 +26,7 @@ EXPECTED_ERROR = {
     "store_ack_from_r02": "'R02' is not one of ['R01', 'GS']",
     "map_update_from_gs": "'GS' is not one of ['R01', 'R02']",
     "autonomy_from_r02": "'R01' was expected",
+    "semantic_confirmed_victim_from_robot": "'victim' is not one of",
     "store_ack_empty": "should be non-empty",
     "sync_chunk_from_r01": "sender_id: 'R02' was expected",
     "start_without_replace": "'replace' is a required property",

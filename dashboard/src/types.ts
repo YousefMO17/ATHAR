@@ -122,6 +122,7 @@ export interface State {
   /** The inserted indoor map, if any (ATH-501). */
   environment?: EnvironmentView | null;
   exploration?: ExplorationView | null;
+  semantic?: SemanticView | null;
 }
 
 export interface Dimension { value: number | null; basis: "measured" | "estimated" | "assumed" | "unknown";
@@ -313,4 +314,18 @@ export interface ExplorationView {
   autonomy: AutonomyReport | null;
   versions: Record<RobotId, number>;
   label: string;
+}
+
+/** ATH-602: the robots' tracked observations, fused by ATHAR Core. A person is a possible person
+ *  until an operator reviews it. */
+export interface SemanticEntry {
+  id: string; class: "person" | "hazard" | "object"; label: string; status: "candidate" | "observed";
+  x_m: number; y_m: number; tracks: string[]; observers: RobotId[]; observations: number;
+  review: { verdict: "confirmed" | "rejected"; at: string; by: string } | null;
+}
+export interface SemanticView {
+  entries: SemanticEntry[]; tracks: number; received: Record<RobotId, number>; replayed: number;
+  evaluation: { entities: number; observed_entries: number; correct: number; wrong_class: number; false_positives: number;
+                missed: number; people: number; people_found: number; match_radius_m: number };
+  comparison: { semantic_bytes: Record<RobotId, number>; raw_bytes: Record<RobotId, number | null>; ratio: number | null; note: string };
 }

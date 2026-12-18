@@ -17,6 +17,7 @@ from robotics.hardware import RobotHardware
 from robotics.mission import MissionError, WaypointMission
 from communication.durable import data_class
 from robotics.explore import Autonomy, Explorer
+from robotics.semantic import SemanticMap
 from robotics.hardware import wrap_angle
 from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
 from robotics.scout import SCOUT_COMMANDS
@@ -92,6 +93,7 @@ class RobotAgent:
         self._explore_wp: tuple[str, str] | None = None
         self.autonomy: Autonomy | None = None  # Jaafar's LOCAL autonomy
         self.perception = None  # robotics.perception.Perception when a backend is available (ATH-601)
+        self.semantic = SemanticMap(robot_id)  # tracked observations sent as sim.semantic (ATH-602)
         self.scout_radius_m = 0.12
         self._full_map = True
         self._peer_map_session: str | None = None
@@ -259,7 +261,16 @@ class RobotAgent:
         """One camera frame: classify and place each blob with this robot's pose."""
         if not self.perception:
             return []
-        return self.perception.process(self.hw.read_pose(), blobs, self.now)
+        detections = self.perception.process(self.hw.read_pose(), blobs, self.now)
+        # the raw alternative: every frame's blobs as they would be serialised (measured, not estimated)
+        self.semantic.raw_bytes += len(json.dumps(blobs, separators=(",", ":")))
+        self.semantic.add(detections)
+        for track in self.semantic.changed():
+            message = self.builder.build("sim.semantic", {"sim_time_s": round(self.now, 6), **track.payload(self.robot_id)})
+            self.semantic.semantic_bytes += len(json.dumps(message, separators=(",", ":")))
+            self.semantic.messages += 1
+            self._send(message)
+        return detections
 
     def _drive_explore(self, waypoint) -> None:
         mission, now = self.mission, self.now

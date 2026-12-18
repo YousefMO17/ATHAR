@@ -168,7 +168,7 @@ history.
 
 Contract v1.0 is **unchanged**. It carries goals such as `ASSIGN_ZONE`, so it cannot express four
 things ATH-101 needs. They live in a separate schema, `simulation/schemas/athar-sim-v1.schema.json`,
-with the same envelope, `schema_version` `sim-1.6` and `source` fixed to `simulated`. Examples are in
+with the same envelope, `schema_version` `sim-1.7` and `source` fixed to `simulated`. Examples are in
 `simulation/schemas/examples/`. Version 1.1 (ATH-105) added the `MISSION_*` commands, the
 `sim.mission` report and the `mission` movement ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)). Version
 1.2 (ATH-201) adds `sim.presence` (retained online/offline, also the MQTT last will) and the
@@ -226,6 +226,17 @@ Version 1.6 (ATH-502, [EXPLORATION](EXPLORATION.md)) adds simulated exploration 
   WAITING_FOR_SCOUT, COMPLETED, INCOMPLETE, ABORTED), its reason, coverage, frontiers left, regions
   only Sfaroot fits, the last 50 decisions and the current rendezvous.
 - `sim.sortie` gains `rendezvous` (`version`, pose, reason) and `decision` (why Sfaroot was sent).
+
+Version 1.7 (ATH-602, [SEMANTIC](SEMANTIC.md)) adds `sim.semantic`, sent by R01 and R02. It is one tracked observation:
+
+- `track_id` (`R01-T3`), `observer`;
+- `class` (person, hazard, object or unknown, never victim) and `label` ("possible person");
+- `status` (candidate or observed);
+- position, `size_m`, `observations`, `votes`, `best_confidence`;
+- first and last seen;
+- `backend`: the perception model that produced the detections.
+
+It is durable (class `semantic`). Sfaroot's go to Jaafar's inbox; Jaafar's are confirmed by ATHAR Core.
 
 | Needed | Used now | Proposed for v1 later |
 |---|---|---|

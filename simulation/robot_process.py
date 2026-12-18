@@ -150,6 +150,7 @@ class RobotWorker:
             "sortie": self.agent.sortie.report() if self.agent and self.agent.sortie else None,
             "nav": self.agent.nav.view() if self.agent and self.agent.nav else None,
             "perception": self.agent.perception.view() if self.agent and self.agent.perception else None,
+            "semantic": self.agent.semantic.view() if self.agent else None,
         }
 
     def _io(self) -> dict:

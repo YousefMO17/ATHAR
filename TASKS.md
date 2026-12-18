@@ -24,6 +24,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-503 | Map datasets and Map Library: Swiss Dwellings (primary), HouseExpo (optional), curated metric maps, validation, catalog, thumbnails | Owner directive 2026-12-18 (spec sections 2, 3, 18); `docs/MAP_DATASETS.md`; CubiCasa5K blocked by download | In review |
 | ATH-502 | Simulated exploration and LOCAL autonomy: range sensor, own maps, frontiers, map sharing, deploy decision, rendezvous, recovery, Exploration page, evaluation | Owner directive 2026-12-18 (spec sections 4-6, 19-23); `docs/EXPLORATION.md` | In review |
 | ATH-601 | Simulated perception: camera, synthetic appearance features, simulation classifier with measured metrics, `unknown` class, projection; SCTNet adapter | Owner directive 2026-12-18 (spec sections 7-8); `docs/PERCEPTION.md` | In review |
+| ATH-602 | Semantic observations: tracks, durable `sim.semantic`, fusion, operator review, raw-vs-semantic bytes, evaluation, dashboard | Owner directive 2026-12-18 (spec sections 8-9); `docs/SEMANTIC.md` | In review |
 
 ## Owner and team inputs
 
