@@ -162,7 +162,7 @@ history.
 
 Contract v1.0 is **unchanged**. It carries goals such as `ASSIGN_ZONE`, so it cannot express four
 things ATH-101 needs. They live in a separate schema, `simulation/schemas/athar-sim-v1.schema.json`,
-with the same envelope, `schema_version` `sim-1.4` and `source` fixed to `simulated`. Examples are in
+with the same envelope, `schema_version` `sim-1.5` and `source` fixed to `simulated`. Examples are in
 `simulation/schemas/examples/`. Version 1.1 (ATH-105) added the `MISSION_*` commands, the
 `sim.mission` report and the `mission` movement ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)). Version
 1.2 (ATH-201) adds `sim.presence` (retained online/offline, also the MQTT last will) and the
@@ -194,6 +194,17 @@ Version 1.4 (ATH-301, [DURABLE_BUFFER](DURABLE_BUFFER.md)) adds:
 
 Buffered events sent again keep their `msg_id`, `session_id`, `seq` and `ts` and carry
 `replayed: true`. Receivers store them but never apply them as live state.
+
+Version 1.5 (ATH-303, [DATA_SYNC](DATA_SYNC.md)) adds the interim file path of the final sync,
+around the v1 `sync.manifest` (R02) and `sync.status` (R01):
+
+- `sim.sync.request`, R01 only: `manifest_id` and 1 to 50 `file_ids` Jaafar still lacks.
+- `sim.sync.chunk`, R02 only: `manifest_id`, `file_id`, `index`, `count`, `offset` and `data_b64`
+  (at most 16 KiB of file data). Jaafar keeps a file only if its size and SHA-256 match the manifest.
+- `sim.sortie` gains `sync` (phase, required total, verified, failed, mismatches).
+- `sim.store.ack` may also come from GS (`receiver: GS`), confirming Jaafar's durable messages.
+
+ATH-302 will move the file bytes to the HTTP transfer of section 4; the manifest and status stay.
 
 | Needed | Used now | Proposed for v1 later |
 |---|---|---|

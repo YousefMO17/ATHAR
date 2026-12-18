@@ -5,14 +5,17 @@
 
 Sfaroot decides for itself: it accepts the three sortie commands only from Jaafar, only in the right
 state, and it never declares itself docked; Jaafar's bay sensor does that. While the lock is engaged
-its motors stay disabled (interlock I-4). It reports `HALT_OK` only after its sortie record is saved,
-then releases its own power rail.
+its motors stay disabled (interlock I-4). It reports `HALT_OK` only after its sortie record is saved
+and Jaafar has verified every required file of the sync (ATH-303, communication/sync.py), then
+releases its own power rail. Its files are never deleted.
 
 The motions are simulator motions in free space: straight out of the rear hatch, a straight-line
 return to the docking approach, a turn, and straight in. They are not obstacle-aware routes.
 """
+import json
 import math
 import time
+import uuid
 
 from robotics.hardware import wrap_angle
 from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
@@ -20,11 +23,16 @@ from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
 SCOUT_COMMANDS = ("SCOUT_DEPLOY", "SCOUT_RETURN", "SCOUT_SHUTDOWN")
 ALIGNED_RAD = math.radians(2)
 IN_BAY_M = ARRIVAL_TOLERANCE_M  # where the scout stops; the bay sensor tolerance is wider
+TRACK_PERIOD_S = 1.0  # simulated seconds between track samples
+MANIFEST_RESEND_S = 3.0  # wall clock: no sync.status for this long, send the manifest again
 
 
 class ScoutRole:
-    def __init__(self, agent, setup, store):
-        self.agent, self.setup, self.store = agent, setup, store
+    def __init__(self, agent, setup, store, files=None):
+        self.agent, self.setup, self.store, self.files = agent, setup, store, files
+        self.sync: dict | None = None  # the manifest being synchronised with Jaafar
+        self._sampled_at: float | None = None
+        self._manifested: str | None = None  # the sortie whose files are closed
         self.lock = True  # dock contact: Jaafar's lock holds the scout
         self.phase: str | None = None  # deploying, returning, aligning, docking
         self.command: tuple[str, str, str] | None = None  # (kind, command_id, name) being executed
@@ -95,6 +103,11 @@ class ScoutRole:
 
     def _shutdown(self, kind: str, command_id: str, params: dict) -> None:
         a = self.agent
+        if self.sync:  # a repeated SCOUT_SHUTDOWN while a sync runs: the new command takes it over
+            self.sync["command"] = (kind, command_id)
+            a._ack(kind, command_id, "executing")
+            self._send_manifest()
+            return
         a._set_state("SYNCING", f"saving the sortie record: {params['reason']}")
         record = {
             "sortie_id": params["sortie_id"], "robot_id": a.robot_id, "session_id": a.builder.session_id,
@@ -112,12 +125,86 @@ class ScoutRole:
             a.publish_event("SCOUT_DATA_NOT_SAVED", "critical", f"{error}; Sfaroot keeps running and keeps its data")
             return
         self.command = None
-        a._ack(kind, command_id, "completed", None, f"sortie record saved ({path.name})")
-        a._set_state("HALTING", "data saved; halting")
-        a.publish_event("SCOUT_HALTING", "info", "sortie record saved; releasing the power rail after HALT_OK")
+        if self.files is None:  # no sync configured: the ATH-401 behaviour
+            a._ack(kind, command_id, "completed", None, f"sortie record saved ({path.name})")
+            self._halt("sortie record saved")
+            return
+        self._manifested = params["sortie_id"]
+        files = self.files.manifest()
+        self.sync = {"manifest_id": str(uuid.uuid4()), "files": files, "command": (kind, command_id),
+                     "sent_at": 0.0, "record": path.name}
+        a._ack(kind, command_id, "executing", None, f"record saved ({path.name}); {len(files)} files to synchronise")
+        a._set_state("SYNCING", f"record saved; synchronising {len(files)} files with Jaafar")
+        self._send_manifest()
+
+    def _halt(self, why: str) -> None:
+        a = self.agent
+        a._set_state("HALTING", f"{why}; halting")
+        a.publish_event("SCOUT_HALTING", "info", f"{why}; releasing the power rail after HALT_OK")
         if not self.halt_blocked:
             self.halt_ok = True
             self.halted = True
+
+    # ---- sortie files and final sync (ATH-303) -------------------------------------
+    def sample(self, now: float) -> None:
+        """Append to the sortie track while Sfaroot is out of the bay."""
+        a, sortie_id = self.agent, self.agent.builder.sortie_id
+        if not self.files or not sortie_id or a.state not in ("DEPLOYING", "EXPLORING", "RETURNING", "DOCKING"):
+            return
+        if self._sampled_at is not None and now - self._sampled_at < TRACK_PERIOD_S - 1e-9:
+            return
+        self._sampled_at = now
+        name = f"{sortie_id}.track.csv"
+        if self.files.folder is not None and not (self.files.folder / name).exists():
+            self.files.append(name, "sim_time_s,x_m,y_m,yaw_rad,state,source")
+        p = a.hw.read_pose()
+        self.files.append(name, f"{now:.3f},{p.x_m:.4f},{p.y_m:.4f},{p.yaw_rad:.5f},{a.state},{a.hw.source}")
+
+    def log_event(self, message: dict) -> None:
+        """Events of the sortie, until its manifest is taken; later ones travel only through the
+        durable outbox, so a file never changes after Jaafar was told its size and checksum."""
+        sortie_id = self.agent.builder.sortie_id
+        if self.files and sortie_id and sortie_id != self._manifested:
+            self.files.append(f"{sortie_id}.events.jsonl", json.dumps(message, separators=(",", ":")))
+
+    def _send_manifest(self) -> None:
+        a = self.agent
+        self.sync["sent_at"] = time.monotonic()
+        a._send(a.builder.build("sync.manifest", {"manifest_id": self.sync["manifest_id"], "complete": True,
+                                                  "files": self.sync["files"]}))
+
+    def sync_tick(self) -> None:
+        if self.sync and time.monotonic() - self.sync["sent_at"] > MANIFEST_RESEND_S:
+            self._send_manifest()  # Jaafar ignores a manifest it already has, and answers with its status
+
+    def on_sync(self, kind: str, payload: dict) -> None:
+        """Jaafar's `sim.sync.request` or `sync.status` for the current manifest."""
+        s, a = self.sync, self.agent
+        if not s or payload["manifest_id"] != s["manifest_id"]:
+            return
+        s["sent_at"] = time.monotonic()
+        if kind == "sim.sync.request":
+            entries = {f["file_id"]: f for f in s["files"]}
+            for file_id in payload["file_ids"]:
+                if file_id in entries:
+                    for chunk in self.files.chunks(entries[file_id]):
+                        a._send(a.builder.build("sim.sync.chunk", {"manifest_id": s["manifest_id"], **chunk}))
+            return
+        kind_, command_id = s["command"]
+        if payload["phase"] == "complete" and payload["required_verified"] == payload["required_total"] == \
+                sum(f["required"] for f in s["files"]):
+            self.files.mark_persisted([f["file_id"] for f in s["files"]])  # marked, never deleted
+            self.sync = None
+            a._ack(kind_, command_id, "completed", None,
+                   f"{payload['required_verified']} files verified on Jaafar; sortie record {s['record']}")
+            self._halt(f"{payload['required_verified']} files verified on Jaafar")
+        elif payload["phase"] == "incomplete":
+            self.sync = None
+            a._ack(kind_, command_id, "failed", "execution_error",
+                   f"sync incomplete: {len(payload['failed_file_ids'])} files failed verification; data kept")
+            a._set_state("SECURED" if self.lock else "READY", "sync incomplete; data kept on Sfaroot")
+            a.publish_event("SCOUT_SYNC_INCOMPLETE", "critical",
+                            f"{len(payload['failed_file_ids'])} files not verified on Jaafar; Sfaroot keeps them")
 
     def cancel(self, why: str) -> None:
         """STOP or link loss: stop the scout motion where it is. Nothing resumes by itself."""

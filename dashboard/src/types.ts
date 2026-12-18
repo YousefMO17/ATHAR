@@ -134,6 +134,9 @@ export interface SortieReport {
   prepared: { waypoint_id: string; x_m: number; y_m: number }[]; plan_id: string | null; auto_deploy: boolean;
   stages: { stage: string; sim_time_s: number; detail?: string }[];
   blocked: Record<SortieAction, string | null>;
+  /** Final sync at docking (ATH-303), counted by Jaafar after checking size and SHA-256. */
+  sync?: { manifest_id: string | null; phase: string; required_total: number; required_verified: number;
+           failed: number; mismatches: number } | null;
 }
 
 export interface SortieView {

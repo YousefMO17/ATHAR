@@ -39,6 +39,8 @@ def username(identity: str) -> str:
 PUBLISHED = ("heartbeat", "state/robot", "telemetry/#", "event", "command/ack", "sim/command/ack",
              "sim/status", "sim/mission", "sim/presence", "sim/lab/response", "sim/lab/result",
              "sim/buffer")
+# Final sync (ATH-303): only Sfaroot offers files, only Jaafar asks for them and reports their status.
+SYNC_TOPICS = {"R02": ["sync/manifest", "sim/sync/chunk"], "R01": ["sync/status", "sim/sync/request"]}
 
 
 def robot_topics(robot_id: str) -> tuple[list[str], list[str]]:
@@ -56,8 +58,12 @@ def robot_topics(robot_id: str) -> tuple[list[str], list[str]]:
     read = [f"athar/v1/+/{robot_id}/command", f"athar/v1/+/{robot_id}/sim/lab/request",
             "athar/v1/+/GS/sim/lab/response", "athar/v1/+/GS/sim/presence"] \
         + [f"athar/v1/+/{peer}/{t}" for t in PUBLISHED]
+    write += [f"athar/v1/+/{robot_id}/{t}" for t in SYNC_TOPICS[robot_id]]
+    read += [f"athar/v1/+/{peer}/{t}" for t in SYNC_TOPICS[peer]]
     if robot_id == "R02":
         read.append("athar/v1/+/R01/sim/store/ack")
+    else:
+        read.append("athar/v1/+/GS/sim/store/ack")  # the ground station confirms Jaafar's events
     return write, read
 
 

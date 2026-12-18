@@ -60,6 +60,8 @@ class SortieFaults(Strict):
     dock_sensor_fails: bool = False  # Jaafar's bay sensor never reports Sfaroot in place
     storage_fails: bool = False      # Sfaroot cannot save its sortie record
     halt_missing: bool = False       # Sfaroot never raises HALT_OK
+    sync_corrupt: bool = False       # the first copy of each file reaches Jaafar with one byte changed
+    sync_stalls: bool = False        # Sfaroot sends no file data during the final sync
 
 
 class SortieSetup(Strict):

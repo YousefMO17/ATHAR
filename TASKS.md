@@ -19,6 +19,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-103 | Network monitoring and network fault lab | Milestone sections 8, 9, 15; tests 36-46; `docs/NETWORK_MONITORING.md` | In review; owner acceptance fixes (2026-12-17) added to the same pull request |
 | ATH-401 | Mother rover and scout sortie lifecycle, simulated dock and power, Engineering Lab and Operational Rescue profiles, expected offline, Scout Operations page | Milestone stage 1 (spec sections 1-7, 10, 12, scenarios 1, 2, 3, 7, 8); `docs/SORTIE_LIFECYCLE.md` | In review (pull request to be opened on `feat/ATH-401-sortie-lifecycle`); next approved stages ATH-301, ATH-303, ATH-402 |
 | ATH-301 | Durable store and offline queue: Sfaroot's events kept on disk until Jaafar confirms storage, replayed once after link loss or restart, bounded per class | Owner order D-44 (2026-12-18); CR-05, 06, 07, 09, 11; MVP-07; `docs/DURABLE_BUFFER.md` | In review |
+| ATH-303 | Final data sync at docking (manifest, missing files only, size and SHA-256, source kept), Jaafar's events confirmed by the ground station, persistent mission, sortie and experiment history | Owner assignment 2026-12-18; CR-08, CR-09; MVP-02, MVP-06; `docs/DATA_SYNC.md` | In review |
 
 ## Owner and team inputs
 

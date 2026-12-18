@@ -29,6 +29,7 @@ from robotics.scout import ScoutRole
 from robotics.sortie import DockInputs, SortieError, SortieManager
 from robotics.sortie_store import SortieStore
 from communication.durable import Inbox, Outbox
+from communication.sync import ScoutFiles, SyncReceiver
 from simulation.config import Overrides, SimConfig
 from simulation.hardware import SimulatedHardware
 
@@ -49,7 +50,8 @@ class RobotWorker:
         self.mqtt_refused = False  # simulated: the broker refuses this robot (SortieFaults.mqtt_refused)
         # Durable data on this robot's own disk; it outlives experiments and process restarts (ATH-301).
         folder = data_dir / "robots" / robot_id if data_dir else None
-        self.outbox = Outbox(folder / "outbox.sqlite" if folder else None) if robot_id == "R02" else None
+        # Sfaroot's events wait for Jaafar's confirmation, Jaafar's for the ground station's (ATH-303).
+        self.outbox = Outbox(folder / "outbox.sqlite" if folder else None)
         self.inbox = Inbox(folder / "inbox.sqlite" if folder else None) if robot_id == "R01" else None
         self.builder = MessageBuilder(robot_id, mission_id, source="simulated")
         self.powered = False
@@ -149,6 +151,8 @@ class RobotWorker:
             self.agent.boot_hangs = faults.get("boot_hangs", False)
             self.agent.scout.store.fail_next = faults.get("storage_fails", False)
             self.agent.scout.halt_blocked = faults.get("halt_missing", False)
+            self.agent.scout.files.corrupt_next = faults.get("sync_corrupt", False)
+            self.agent.scout.files.stalled = faults.get("sync_stalls", False)
 
     def _apply_world(self, world: dict | None) -> None:
         """What the simulated dock contacts and the carrying bay do to this robot (simulation/dock.py)."""
@@ -200,7 +204,7 @@ class RobotWorker:
             return
         if self.robot_id == "R02":
             folder = self.data_dir / "robots" / "R02" / "sorties" if self.data_dir else None
-            agent.scout = ScoutRole(agent, c.sortie, SortieStore(folder))
+            agent.scout = ScoutRole(agent, c.sortie, SortieStore(folder), ScoutFiles(folder))
         else:
             def assign(waypoints: list[dict]) -> str:
                 plan_id = str(uuid.uuid4())
@@ -211,6 +215,8 @@ class RobotWorker:
             agent.sortie = SortieManager(
                 setup=c.sortie, send=lambda name, params: agent.peer_command("R02", name, params),
                 assign=assign, event=agent.publish_event, changed=agent.publish_sortie, inside=agent._inside)
+            # Jaafar's verified copy of Sfaroot's sortie files (ATH-303)
+            agent.sync_receiver = SyncReceiver(self.data_dir / "robots" / "R01" / "scout_data" if self.data_dir else None)
 
     def _set_online(self, on: bool) -> None:
         """Open or close this robot's own MQTT client. A robot that is off has no connection (D-41)."""
