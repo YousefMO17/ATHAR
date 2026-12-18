@@ -2,6 +2,8 @@
 import math
 import time
 
+import numpy as np
+
 import pytest
 
 from mapping.grid import OCCUPIED, UNKNOWN, rasterise
@@ -138,7 +140,7 @@ def test_robot_software_never_imports_the_ground_truth():
     import pathlib
     import re
     root = pathlib.Path(__file__).resolve().parents[1]
-    for path in (root / "robotics").rglob("*.py"):
+    for path in [*(root / "robotics").rglob("*.py"), *(root / "ai_interfaces").rglob("*.py")]:
         source = path.read_text(encoding="utf-8")
         assert not re.search(r"^\s*(from|import)\s+simulation\b", source, re.M), path.name
         assert "ground_truth=True" not in source and ".entities" not in source, path.name
@@ -199,3 +201,56 @@ def test_a_target_against_a_wall_is_refused_not_driven_into():
     assert (linear, angular) == (0.0, 0.0) and nav.status == "unreachable" and "too close" in nav.reason
     nav.steer(Pose(), (4.0, 2.5), 0.5, 1.0)
     assert nav.status == "following" and nav.path[-1] == (4.0, 2.5)
+
+
+def follow(nav, world, start, goal, radius, steps=4000, dt=0.05):
+    """A body like the simulator's: it refuses to move deeper into a wall. Returns (pose, contacts)."""
+    import math as m
+    from robotics.hardware import Pose
+    x, y, yaw = start
+    contacts = 0
+    for _ in range(steps):
+        v, w, remaining = nav.steer(Pose(x, y, yaw), goal, 0.5, 1.0)
+        if remaining <= 0.05 or nav.status == "unreachable":
+            break
+        mid = yaw + w * dt / 2
+        nx, ny = x + v * dt * m.cos(mid), y + v * dt * m.sin(mid)
+        if v and not world.fits(nx, ny, radius) and world.clearance_at(nx, ny) < world.clearance_at(x, y) + 1e-9:
+            contacts += 1
+            nx, ny = x, y
+        x, y, yaw = nx, ny, yaw + w * dt
+    return (x, y), contacts
+
+
+def test_the_scout_enters_a_narrow_passage_from_off_centre_without_stalling():
+    """Regression (ATH-603 e2e): at the mouth of the 0.45 m passage, 11 cm off its centre line, the
+    local guard stopped Sfaroot again and again. It must re-centre on its path and go through."""
+    from robotics.navigation import Navigator
+    from simulation.world import World
+    env = MapCatalog().load("synthetic-narrow-passage")
+    nav = Navigator(rasterise(env), Footprint(0.12, 0.05), "known")
+    (x, y), contacts = follow(nav, World(env), (1.24266, -0.11375, 3.12433), (-2.521, -0.136), 0.12)
+    assert contacts == 0 and math.dist((x, y), (-2.521, -0.136)) <= 0.06, (x, y, nav.view())
+
+
+def test_jaafar_does_not_cut_a_doorway_corner():
+    """Through a doorway of Apartment A-01 on the known map, with no contact."""
+    from robotics.navigation import Navigator
+    from simulation.world import World
+    env = MapCatalog().load("synthetic-apartment-a01")
+    nav = Navigator(rasterise(env), JAAFAR, "known")
+    (x, y), contacts = follow(nav, World(env), (-1.934, -0.276, 2.515), (-3.35, 1.5), 0.30)
+    assert contacts == 0 and math.dist((x, y), (-3.35, 1.5)) <= 0.06, (x, y, nav.view())
+
+
+def test_the_guard_checks_every_cell_ahead_not_only_the_end():
+    """A wall corner the robot would brush 5 cm ahead, although the point 15 cm ahead is farther
+    from it than the robot is now: the guard must stop (it once checked only the end point)."""
+    from mapping.grid import FREE, OCCUPIED, Grid
+    from robotics.hardware import Pose
+    from robotics.navigation import Navigator
+    data = np.full((20, 20), FREE, dtype=np.int8)
+    data[5, 1] = OCCUPIED  # cell centre (0.075, 0.275)
+    nav = Navigator(Grid(data, 0.05, (0.0, 0.0)), Footprint(0.30, 0.05), "known")
+    assert nav._ahead_is_clear(Pose(0.025, 0.025, 0.0)) is False
+    assert nav._ahead_is_clear(Pose(0.025, 0.025, -1.5708)) is True  # turning away is allowed
