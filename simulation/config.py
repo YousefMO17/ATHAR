@@ -29,6 +29,9 @@ class RobotSetup(Strict):
     turn_rate_radps: float = Field(1.0, gt=0, le=6)
     battery_pct: float = Field(100.0, ge=0, le=100)
     powered: bool = True
+    # Disc footprint for collision and planning. An assumption until the chassis is measured;
+    # None takes FOOTPRINT_M for the robot.
+    radius_m: float | None = Field(None, gt=0.05, le=1.0)
 
     @model_validator(mode="after")
     def speed_within_limit(self):
@@ -49,6 +52,17 @@ class BatteryModel(Strict):
 
 
 Profile = Literal["engineering_lab", "operational_rescue"]
+FOOTPRINT_M = {"R01": 0.30, "R02": 0.12}  # assumed radii (simulation), not measured chassis sizes
+
+
+class EnvironmentSetup(Strict):
+    """The indoor environment (ATH-501). None: the open rectangle of earlier milestones."""
+
+    map_id: str | None = Field(None, max_length=120, pattern=r"^[A-Za-z0-9_.-]+$")
+    # known: the robots receive the imported map. unknown: only the simulated world and the
+    # evaluation see it; each robot maps what its range sensor sees (ATH-502).
+    knowledge: Literal["known", "unknown"] = "known"
+    safety_margin_m: float = Field(0.05, ge=0, le=0.5)
 
 
 class SortieFaults(Strict):
@@ -114,6 +128,7 @@ class SimConfig(Strict):
     battery: BatteryModel = BatteryModel()
     robots: dict[RobotId, RobotSetup]
     sortie: SortieSetup = SortieSetup()
+    environment: EnvironmentSetup = EnvironmentSetup()
     script: Annotated[list[ScriptStep], Field(max_length=200)] = []
 
     @model_validator(mode="after")
@@ -132,6 +147,9 @@ class SimConfig(Strict):
         if self.pose_rate_hz * self.dt_s > 1:
             raise ValueError("pose_rate_hz is faster than the simulation time step")
         return self
+
+    def radius(self, robot_id: str) -> float:
+        return self.robots[robot_id].radius_m or FOOTPRINT_M[robot_id]
 
     @property
     def rescue(self) -> bool:

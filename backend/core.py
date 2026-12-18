@@ -5,6 +5,7 @@ public methods from other threads. Every public method takes `self._lock`, so th
 partial updates. Core never edits a robot's position: it only sends commands or control requests.
 """
 import json
+import math
 import logging
 import threading
 import time
@@ -13,6 +14,8 @@ from collections import OrderedDict, deque
 from datetime import datetime, timezone
 
 from backend.history import HistoryStore
+from mapping.provider import MapCatalog
+from simulation.world import World
 from backend.network import NetworkLink
 from backend.recorder import Recorder
 from backend.registry import RobotRecord
@@ -95,6 +98,7 @@ class Core:
         # Missions given to robots and what became of them, from observed messages only (by plan_id).
         self.mission_history: OrderedDict[str, dict] = OrderedDict()
         # Persistent history and the ground station's store of durable robot messages (ATH-303).
+        self.maps = MapCatalog()
         self.archive = HistoryStore(deployment.data_dir / "history.sqlite")
         self.gs_inbox = Inbox(deployment.data_dir / "gs_inbox.sqlite")
         self._to_confirm: list[str] = []
@@ -706,6 +710,68 @@ class Core:
                 raise KeyError(scenario_id)
             (self._scenario_folder / f"{match.id}.json").unlink()
 
+    # ======================== maps (ATH-501, ATH-503) ========================
+    def environment_view(self) -> dict | None:
+        e = self.config.environment
+        if not e.map_id:
+            return None
+        entry = self.maps.entry(e.map_id)
+        return {"map_id": e.map_id, "name": entry["name"], "knowledge": e.knowledge, "revision": entry["revision"],
+                "width_m": entry["width_m"], "height_m": entry["height_m"], "scale": entry["scale"],
+                "source": entry["source"], "safety_margin_m": e.safety_margin_m,
+                "footprints_m": {r: self.config.radius(r) for r in ROBOTS}}
+
+    def map_geometry(self, map_id: str) -> dict:
+        """What the dashboard draws: walls, openings, rooms and obstacles. Never the ground-truth
+        entities (people, hazards); those are for the simulator and the evaluation only."""
+        return self.maps.load(map_id).to_dict(ground_truth=False)
+
+    def insert_map(self, map_id: str, knowledge: str = "known") -> dict:
+        """Load a validated map as a new experiment. Refused while anything is in progress, so an
+        active mission is never reset silently."""
+        with self._lock:
+            try:
+                entry = self.maps.entry(map_id)
+            except LookupError as error:
+                raise Refused(str(error)) from error
+            if not entry["ready"]:
+                raise Refused(f"{entry['name']} is not navigation-ready: {'; '.join(entry['problems'])}")
+            if self.run_state == "running":
+                raise Refused("pause the simulation before inserting a map")
+            if any(r["status"] in ("accepted", "running", "paused") for r in self.mission_history.values()):
+                raise Refused("a mission is still open; cancel it or start a new experiment first")
+            report = (self.supervisor["R01"].info.get("sortie") or {})
+            if report.get("state") not in (None, "DOCKED_OFF"):
+                raise Refused(f"the scout sortie is {report['state']}; close it before changing the map")
+            env = self.maps.load(map_id)
+            start = env.start
+            base = self.scenario.config
+            robots = {r: s.model_copy() for r, s in base.robots.items()}
+            heading = math.degrees(start.get("yaw", 0.0))
+            robots["R01"] = robots["R01"].model_copy(update={"x_m": start["x"], "y_m": start["y"], "heading_deg": heading})
+            r02 = self._free_spot(env, (start["x"], start["y"])) if not base.rescue else (start["x"], start["y"])
+            robots["R02"] = robots["R02"].model_copy(update={"x_m": r02[0], "y_m": r02[1], "heading_deg": heading})
+            config = base.model_copy(update={
+                "area_width_m": max(2.0, env.width), "area_height_m": max(2.0, env.height), "robots": robots,
+                "script": [], "environment": base.environment.model_copy(update={"map_id": map_id,
+                                                                                  "knowledge": knowledge})})
+            config = SimConfig.model_validate(config.model_dump())
+            self.scenario = self.scenario.model_copy(update={"title": entry["name"]})
+            self.config = config
+            self._begin(f"{entry['name']} ({'known map' if knowledge == 'known' else 'unknown environment'})")
+            self._event("MAP_LOADED", "info", f"{entry['name']} loaded ({entry['width_m']} x {entry['height_m']} m, "
+                                              f"{'known map' if knowledge == 'known' else 'unknown environment'})")
+            return self.environment_view()
+
+    def _free_spot(self, env, near: tuple[float, float]) -> tuple[float, float]:
+        world = World(env)
+        r02 = self.config.radius("R02") + 0.1
+        for dx, dy in ((0, -0.8), (0, 0.8), (-0.8, 0), (0.8, 0), (0.8, 0.8), (-0.8, -0.8), (0.8, -0.8), (-0.8, 0.8)):
+            x, y = near[0] + dx, near[1] + dy
+            if world.fits(x, y, r02):
+                return x, y
+        raise Refused("no free place for Sfaroot next to Jaafar's start")
+
     def new_experiment(self, scenario_id: str, config: SimConfig | None = None) -> None:
         """Reset both robots and start a fresh, empty experiment in the `ready` state."""
         with self._lock:
@@ -1182,6 +1248,8 @@ class Core:
                                            self.preferences.stale_after_s) for r in ROBOTS]
             for robot in robots:  # docked and switched off on purpose is a healthy condition (ATH-401)
                 robot["expected_off"] = self.config.rescue and robot["id"] == "R02" and robot["power"] == "off"
+                # the robot's own navigation state, read over the simulator's control pipe like `body`
+                robot["nav"] = self.supervisor[robot["id"]].info.get("nav")
             recording = self.recorder.active
             return {
                 "mode": "simulation",
@@ -1200,6 +1268,7 @@ class Core:
                              for c in self.commands.values() if c["name"] != "RENEW_LEASE"][-40:],
                 "history": list(self.history),
                 "profile": self.config.sortie.profile,
+                "environment": self.environment_view(),
                 "buffers": {r: {"report": self.records[r].payload("sim.buffer"),
                                 "age_s": self.records[r]._age("sim.buffer"),
                                 "replayed_seen_by_gs": self.replayed[r]} for r in ROBOTS},

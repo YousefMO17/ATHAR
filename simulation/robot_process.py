@@ -30,6 +30,13 @@ from robotics.sortie import DockInputs, SortieError, SortieManager
 from robotics.sortie_store import SortieStore
 from communication.durable import Inbox, Outbox
 from communication.sync import ScoutFiles, SyncReceiver
+from mapping.grid import UNKNOWN, rasterise
+from mapping.planner import Footprint
+from mapping.provider import MapCatalog
+from robotics.navigation import Navigator
+from simulation.world import World
+
+MAPS = MapCatalog()  # the same validated maps as ATHAR Core (mapping/provider.py)
 from simulation.config import Overrides, SimConfig
 from simulation.hardware import SimulatedHardware
 
@@ -133,6 +140,7 @@ class RobotWorker:
             "body": [self.hw.x, self.hw.y, self.hw.yaw] if self.hw else None,
             "io": self._io(),
             "sortie": self.agent.sortie.report() if self.agent and self.agent.sortie else None,
+            "nav": self.agent.nav.view() if self.agent and self.agent.nav else None,
         }
 
     def _io(self) -> dict:
@@ -170,7 +178,9 @@ class RobotWorker:
         if self.agent.scout:
             if self.powered:
                 self.agent.scout.set_lock(world.get("lock", False))
-        if carry := world.get("carry"):  # carried in the bay: the body goes where Jaafar goes
+        carry = world.get("carry")
+        self.hw.carried = bool(carry)
+        if carry:  # carried in the bay: the body goes where Jaafar goes
             self.hw.x, self.hw.y, self.hw.yaw = carry[0], carry[1], wrap_angle(carry[2])
 
     def _reset(self, config: SimConfig, tick: int) -> None:
@@ -178,7 +188,8 @@ class RobotWorker:
         while self.transport.receive() is not None:
             pass  # commands of the previous experiment must never run in this one
         self.config, self.tick = config, tick
-        self.hw = SimulatedHardware(config, self.robot_id)
+        env = MAPS.load(config.environment.map_id) if config.environment.map_id else None
+        self.hw = SimulatedHardware(config, self.robot_id, World(env) if env else None)
         self._digest = hashlib.sha256()
         self.powered, self.halt_latched = False, False
         self._new_agent()
@@ -200,6 +211,15 @@ class RobotWorker:
             pose_period_s=1 / c.pose_rate_hz, battery_period_s=c.battery_period_s,
             battery_low_pct=c.battery.low_pct, **timing))
         agent.outbox, agent.inbox = self.outbox, self.inbox
+        env = MAPS.load(c.environment.map_id) if c.environment.map_id else None
+        if env:
+            # The robot's own map: the imported floor plan in KNOWN MAP; nothing in UNKNOWN ENVIRONMENT.
+            # Entities (people, hazards) are ground truth and are never rasterised into it.
+            own = rasterise(env)
+            if c.environment.knowledge == "unknown":
+                own = own.blank(UNKNOWN)
+            agent.nav = Navigator(own, Footprint(c.radius(self.robot_id), c.environment.safety_margin_m),
+                                  c.environment.knowledge)
         if not c.rescue:
             return
         if self.robot_id == "R02":

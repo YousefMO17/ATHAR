@@ -71,6 +71,11 @@ class AssignBody(Strict):
     waypoints: list[Waypoint] = Field(min_length=1, max_length=50)
 
 
+class InsertMapBody(Strict):
+    """LOCAL - KNOWN MAP gives the robots the map; LOCAL - UNKNOWN ENVIRONMENT does not (ATH-502)."""
+    knowledge: Literal["known", "unknown"] = "known"
+
+
 class SortieBody(Strict):
     """Operator request for the scout sortie (ATH-401). Only `prepare` takes waypoints."""
     waypoints: list[Waypoint] = Field([], max_length=50)
@@ -267,6 +272,25 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
     def overrides(robot_id: RobotId, body: Overrides):
         core.set_overrides(robot_id, body)
         return {"ok": True}
+
+    @app.get("/api/maps")
+    def maps(q: str = ""):
+        """The Map Library: validated environments with source, scale and navigation readiness."""
+        return {"maps": core.maps.entries(q)}
+
+    @app.get("/api/maps/{map_id}")
+    def map_geometry(map_id: str):
+        try:
+            return core.map_geometry(map_id)
+        except LookupError as error:
+            raise HTTPException(404, str(error)) from error
+
+    @app.post("/api/maps/{map_id}/insert")
+    def insert_map(map_id: str, body: InsertMapBody):
+        try:
+            return core.insert_map(map_id, body.knowledge)
+        except Refused as refusal:
+            raise HTTPException(409, str(refusal)) from refusal
 
     @app.get("/api/history")
     def history():

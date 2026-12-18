@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { COLOR, degrees, NAME } from "../format";
+import { useGeometry } from "../geometry";
 import { isLive } from "../mission";
 import {
-  ROBOT_IDS, type PlannedWaypoint, type Point, type ReportedWaypoint, type Robot, type RobotId, type Sample, type Simulation, type SortieView,
+  ROBOT_IDS, type EnvironmentView, type PlannedWaypoint, type Point, type ReportedWaypoint, type Robot, type RobotId, type Sample, type Simulation, type SortieView,
 } from "../types";
 
 interface View { x: number; y: number; scale: number } // centre in metres, pixels per metre
@@ -20,6 +21,7 @@ const LAYERS = {
   robots: "Robot positions", headings: "Robot headings", labels: "Robot labels", trails: "Travelled paths",
   routes: "Planned routes", waypoints: "Waypoints", targets: "Active targets", boundary: "Operating area",
   grid: "Coordinate grid", links: "Communication state",
+  floorplan: "Floor plan (imported map)", rooms: "Room names", navpaths: "Robots' own planned paths",
 } as const;
 export type Layer = keyof typeof LAYERS;
 /** Layers that need data ATHAR does not have yet. They stay switched off and say why. */
@@ -48,6 +50,18 @@ function fit(points: Point[], width: number, height: number, margin: number): Vi
 
 /** The one map of the dashboard: Overview, Mission Control and the Communication Lab all use it.
  *  It only draws what robots report and what the operator plans; it never moves a robot. */
+/** A metric scale bar: the map is never resized, so one metre on screen is always one metre. */
+function ScaleBar(props: { scale: number; height: number }) {
+  const metres = [0.5, 1, 2, 5, 10, 20].find((m) => m * props.scale >= 60) ?? 50;
+  const px = metres * props.scale;
+  return (
+    <g className="scalebar" data-testid="scalebar" transform={`translate(12, ${props.height - 34})`}>
+      <line x1={0} y1={0} x2={px} y2={0} /><line x1={0} y1={-4} x2={0} y2={4} /><line x1={px} y1={-4} x2={px} y2={4} />
+      <text x={px / 2} y={-6} textAnchor="middle">{metres} m</text>
+    </g>
+  );
+}
+
 export function MissionMap(props: {
   robots: Robot[]; samples: Record<RobotId, Sample[]>; area: Simulation["area"];
   selected?: RobotId; draft?: Point | null;
@@ -58,7 +72,10 @@ export function MissionMap(props: {
   links?: Partial<Record<RobotId, LinkState>>; frame?: MapFrame; compact?: boolean;
   /** Operational Rescue: draws a docked Sfaroot inside Jaafar and the hatch exit point. */
   sortie?: SortieView | null;
+  /** The inserted map: drawn from its own metric geometry (ATH-501). */
+  environment?: EnvironmentView | null;
 }) {
+  const geometry = useGeometry(props.environment?.map_id);
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
   const [size, setSize] = useState({ w: 800, h: 480 });
@@ -195,6 +212,46 @@ export function MissionMap(props: {
           {grid.xs.map((x) => <text key={x} className="tick" x={toScreen({ x_m: x, y_m: 0 })[0] + 4} y={size.h - 6}>{label(x)}</text>)}
           {grid.ys.map((y) => <text key={y} className="tick" x={5} y={toScreen({ x_m: 0, y_m: y })[1] - 4}>{label(y)}</text>)}
         </>}
+
+        {geometry && on("floorplan") && (
+          <g className="floorplan" data-testid="floorplan">
+            {geometry.rooms.map((r) => (
+              <polygon key={r.id} className="room" points={r.polygon.map(([x, y]) => toScreen({ x_m: x, y_m: y }).join(",")).join(" ")} />
+            ))}
+            {geometry.obstacles.map((o) => (
+              <polygon key={o.id} className={`obstacle ${o.kind}`} data-testid={`obstacle-${o.id}`}
+                points={o.polygon.map(([x, y]) => toScreen({ x_m: x, y_m: y }).join(",")).join(" ")}>
+                <title>{o.kind}; height {o.height.value ?? "unknown"}</title>
+              </polygon>
+            ))}
+            {geometry.walls.map((w) => {
+              const [x1, y1] = toScreen({ x_m: w.a[0], y_m: w.a[1] });
+              const [x2, y2] = toScreen({ x_m: w.b[0], y_m: w.b[1] });
+              return <line key={w.id} className="wall" x1={x1} y1={y1} x2={x2} y2={y2}
+                strokeWidth={Math.max(1.5, (w.thickness.value ?? 0.1) * view.scale)} />;
+            })}
+            {geometry.openings.map((o) => {
+              const [x1, y1] = toScreen({ x_m: o.a[0], y_m: o.a[1] });
+              const [x2, y2] = toScreen({ x_m: o.b[0], y_m: o.b[1] });
+              return <line key={o.id} className={`opening ${o.kind}`} x1={x1} y1={y1} x2={x2} y2={y2}
+                strokeWidth={Math.max(3, 0.32 * view.scale)}>
+                <title>{o.kind}, {o.width.value ?? "?"} m ({o.width.basis})</title>
+              </line>;
+            })}
+            {on("rooms") && geometry.rooms.map((r) => {
+              const cx = r.polygon.reduce((s, p) => s + p[0], 0) / r.polygon.length;
+              const cy = r.polygon.reduce((s, p) => s + p[1], 0) / r.polygon.length;
+              const [sx, sy] = toScreen({ x_m: cx, y_m: cy });
+              return <text key={r.id} className="room-name" x={sx} y={sy} textAnchor="middle">{r.name}</text>;
+            })}
+          </g>
+        )}
+        {on("navpaths") && props.robots.map((robot) => robot.nav && robot.pose && robot.nav.path.length > 0 && (
+          <polyline key={`nav-${robot.id}`} className="navpath" stroke={COLOR[robot.id]} data-testid={`navpath-${robot.id}`}
+            points={[[robot.pose.x_m, robot.pose.y_m], ...robot.nav.path]
+              .map(([x, y]) => toScreen({ x_m: x, y_m: y }).map((v) => v.toFixed(1)).join(",")).join(" ")} />
+        ))}
+        {geometry && <ScaleBar scale={view.scale} height={size.h} />}
 
         {on("trails") && ROBOT_IDS.map((id) => (
           <polyline key={id} className="trail" stroke={COLOR[id]} data-testid={`trail-${id}`}
