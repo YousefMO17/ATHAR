@@ -17,6 +17,7 @@ from backend.history import HistoryStore
 from mapping.provider import MapCatalog
 from ai_interfaces import perception as perception_backends
 from backend.exploration import ExplorationView
+from backend import report as reports
 from backend.semantic import SemanticView
 from simulation import perception_training
 from simulation.world import World
@@ -107,6 +108,7 @@ class Core:
         # Persistent history and the ground station's store of durable robot messages (ATH-303).
         self.maps = MapCatalog()
         self.archive = HistoryStore(deployment.data_dir / "history.sqlite")
+        self.reports_dir = deployment.data_dir / "reports"  # end-of-run map images for reports (ATH-403)
         self.gs_inbox = Inbox(deployment.data_dir / "gs_inbox.sqlite")
         self._to_confirm: list[str] = []
         self._saved: dict[str, str] = {}
@@ -880,6 +882,37 @@ class Core:
             "evaluation_note": "coverage and accuracy are the engineer's evaluation against the simulator's ground truth",
         })
         self._persist("explorations", record["exploration_id"], record)
+        if record["state"] in self.FINAL and self.exploration:
+            # the discovered map as it was at the end: saved once, so the report never changes
+            path = self.reports_dir / f"{record['exploration_id']}-map.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_bytes(self.exploration.png("combined", False))
+
+    REPORT_FORMATS = {"json": "application/json", "csv": "text/csv; charset=utf-8",
+                      "html": "text/html; charset=utf-8", "pdf": "application/pdf"}
+
+    def report(self, exploration_id: str, fmt: str, lang: str) -> tuple[bytes, str]:
+        """One exploration run's report (ATH-403), built only from what was saved."""
+        if fmt not in self.REPORT_FORMATS or lang not in ("en", "ar"):
+            raise Refused("format must be json, csv, html or pdf and language en or ar")
+        with self._lock:
+            record = next((r for r in self.archive.all("explorations") if r["exploration_id"] == exploration_id), None)
+        if record is None:
+            raise Refused(f"no exploration {exploration_id}")
+        content = reports.build(record)
+        if fmt == "json":
+            return reports.to_json(content), self.REPORT_FORMATS[fmt]
+        if fmt == "csv":
+            return reports.to_csv(content), self.REPORT_FORMATS[fmt]
+        png = self.reports_dir / f"{exploration_id}-map.png"
+        page = reports.to_html(content, lang, png.read_bytes() if png.exists() else None)
+        if fmt == "html":
+            return page.encode("utf-8"), self.REPORT_FORMATS[fmt]
+        try:
+            return reports.to_pdf(page), self.REPORT_FORMATS[fmt]
+        except RuntimeError as error:
+            raise Refused(str(error)) from error
 
     def semantic_view(self) -> dict | None:
         if not getattr(self, "semantic", None):
@@ -895,7 +928,24 @@ class Core:
             except KeyError as error:
                 raise Refused(f"no semantic entry {entry_id}") from error
             self._event("SEMANTIC_REVIEWED", "info", f"{entry_id} ({entry['class']}): {verdict or 'review cleared'} by operator")
+            self._review_into_exploration()
             return entry
+
+    def _review_into_exploration(self) -> None:
+        """An operator's verdict belongs in the run's saved record, even after the run ended."""
+        record = getattr(self, "_exploration", None)
+        if not record:
+            return
+        entries = self.semantic.fused()
+        people = [e for e in entries if e["class"] == "person"]
+        record.update({
+            "possible_persons": sum(1 for e in people if e["status"] == "observed"),
+            "confirmed_victims": sum(1 for e in people if (e.get("review") or {}).get("verdict") == "confirmed"),
+            "rejected": sum(1 for e in entries if (e.get("review") or {}).get("verdict") == "rejected"),
+            "semantic_entries": [{k: e[k] for k in ("id", "class", "label", "status", "x_m", "y_m", "observers")}
+                                 for e in entries],
+            "updated_at": utc_now()})
+        self._persist("explorations", record["exploration_id"], record)
 
     def start_autonomy(self, deploy_scout: bool = True) -> dict:
         """LOCAL autonomy: Jaafar explores the whole map with its own sensor and map, and decides

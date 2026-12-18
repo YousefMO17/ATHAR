@@ -353,6 +353,17 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
         return StreamingResponse(iter(core.history_csv(table)), media_type="text/csv; charset=utf-8", headers={
             "Content-Disposition": f'attachment; filename="athar_{table}.csv"'})
 
+    @app.get("/api/reports/{exploration_id}.{fmt}")
+    def report(exploration_id: str, fmt: Literal["json", "csv", "html", "pdf"], lang: Literal["en", "ar"] = "en"):
+        """A mission report (ATH-403): deterministic, from the saved exploration record."""
+        try:
+            body, media = core.report(exploration_id, fmt, lang)
+        except Refused as refusal:
+            raise HTTPException(404 if "no exploration" in str(refusal) else 503, str(refusal)) from refusal
+        disposition = "inline" if fmt in ("html", "pdf") else "attachment"
+        return Response(body, media_type=media, headers={
+            "Content-Disposition": f'{disposition}; filename="athar_report_{exploration_id[:8]}_{lang}.{fmt}"'})
+
     @app.get("/api/history")
     def history():
         """Persistent mission, sortie and experiment history (ATH-303)."""

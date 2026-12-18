@@ -36,10 +36,12 @@ export function History({ state }: PageProps) {
           {data[t.id].length === 0 ? <p className="empty">Nothing yet.</p> : (
             <div className="scroll">
               <table className="table" data-testid={`history-${t.id}`}>
-                <thead><tr>{t.columns.map((c) => <th key={c}>{c.replaceAll("_", " ")}</th>)}</tr></thead>
+                <thead><tr>{t.columns.map((c) => <th key={c}>{c.replaceAll("_", " ")}</th>)}
+                  {t.id === "explorations" && <th>Report</th>}</tr></thead>
                 <tbody>{data[t.id].slice(0, 50).map((row, i) => (
                   <tr key={i}>{t.columns.map((c) => <td key={c}>{c === "state" || c === "status"
-                    ? <Status tone={TONE[String(row[c])] ?? "info"}>{cell(row[c])}</Status> : cell(row[c])}</td>)}</tr>
+                    ? <Status tone={TONE[String(row[c])] ?? "info"}>{cell(row[c])}</Status> : cell(row[c])}</td>)}
+                    {t.id === "explorations" && <td className="reports"><Reports id={String(row.exploration_id)} /></td>}</tr>
                 ))}</tbody>
               </table>
             </div>
@@ -49,4 +51,13 @@ export function History({ state }: PageProps) {
       <p className="note">Kept in {data.file}; nothing is deleted automatically.</p>
     </div>
   );
+}
+
+/** ATH-403: the run's report in English or Arabic; deterministic, built from the saved record. */
+function Reports({ id }: { id: string }) {
+  const link = (fmt: string, lang: string, label: string) =>
+    <a href={`/api/reports/${id}.${fmt}?lang=${lang}`} target="_blank" rel="noreferrer"
+      data-testid={`report-${fmt}-${lang}-${id.slice(0, 8)}`}>{label}</a>;
+  return <>{link("pdf", "en", "PDF")} {link("pdf", "ar", "PDF عربي")} {link("html", "en", "HTML")}
+    {" "}{link("html", "ar", "HTML عربي")} {link("json", "en", "JSON")} {link("csv", "en", "CSV")}</>;
 }
