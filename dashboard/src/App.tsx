@@ -17,6 +17,7 @@ import { Maps } from "./pages/Maps";
 import { Messages } from "./pages/Messages";
 import { Mission } from "./pages/Mission";
 import { FUTURE, FutureModule } from "./pages/FutureModule";
+import { History } from "./pages/History";
 import { Overview } from "./pages/Overview";
 import { Recordings } from "./pages/Recordings";
 import { ScoutOps } from "./pages/ScoutOps";
@@ -39,6 +40,7 @@ const PAGES: { id: string; title: string; render: (props: PageProps) => ReactNod
   { id: "network", title: "Network Monitoring", render: (p) => <Network {...p} /> },
   { id: "faults", title: "Network Fault Testing", render: (p) => <Faults {...p} /> },
   { id: "messages", title: "Message Inspector", render: () => <Messages /> },
+  { id: "history", title: "History", render: (p) => <History {...p} /> },
   { id: "recordings", title: "Recordings", render: (p) => <Recordings {...p} /> },
   { id: "diagnostics", title: "System Diagnostics", render: (p) => <Diagnostics {...p} /> },
   { id: "settings", title: "Modes and Settings", render: (p) => <Settings {...p} /> },

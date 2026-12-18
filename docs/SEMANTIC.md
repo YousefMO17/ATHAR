@@ -21,6 +21,26 @@ camera blob → classifier (ATH-601) → detection (class, confidence, position)
 - A message is sent when a track is new, when its class or status changes, or after every 5 more
   detections.
 
+## Looking again (active verification, ATH-402)
+
+Exploration is driven by the 360° range sensor, but the camera looks forward over 90°. A
+possible person or hazard is therefore often seen only once in passing.
+
+While exploring, a robot that has such a candidate track does four things, if the track was seen
+fewer than 3 times, is within camera range, and is in line of sight on the robot's own map:
+
+1. it pauses exploring;
+2. it turns to face the track;
+3. it watches for about 2.5 s;
+4. it carries on.
+
+It does this at most twice per track, and logs a `LOOK_AGAIN` event each time.
+
+On Apartment A-01 this turned a single sighting of the person into an observed track seen by both
+robots. The engineer evaluation for that run found 3 of 3 entities, with 0 false positives
+(single-sighting clutter stays at candidate) and 0 missed. That is one simulated run, not a
+benchmark.
+
 ## Durability
 
 `sim.semantic` is a durable class (`semantic`: 2,000 kept, oldest discarded when full).

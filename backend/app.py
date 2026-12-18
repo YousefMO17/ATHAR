@@ -342,6 +342,17 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
         except Refused as refusal:
             raise HTTPException(409, str(refusal)) from refusal
 
+    @app.get("/api/history/{table}.json")
+    def history_json(table: Literal["missions", "sorties", "experiments", "explorations"]):
+        """Every row of one persistent history table (ATH-402), oldest first."""
+        return JSONResponse(core.history_rows(table), headers={
+            "Content-Disposition": f'attachment; filename="athar_{table}.json"'})
+
+    @app.get("/api/history/{table}.csv")
+    def history_csv(table: Literal["missions", "sorties", "experiments", "explorations"]):
+        return StreamingResponse(iter(core.history_csv(table)), media_type="text/csv; charset=utf-8", headers={
+            "Content-Disposition": f'attachment; filename="athar_{table}.csv"'})
+
     @app.get("/api/history")
     def history():
         """Persistent mission, sortie and experiment history (ATH-303)."""

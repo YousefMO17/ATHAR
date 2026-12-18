@@ -294,6 +294,11 @@ def test_link_loss_pauses_the_mission_and_nothing_resumes_by_itself(mqtt_core):
     # Nothing resumes by itself: the link is back, time goes on, the mission stays paused and the
     # robot does not move. (LINK_RESTORED is sent at the moment of reconnection and can reach the
     # broker before GS has subscribed again, so it is not guaranteed to arrive; docs/MQTT.md 12.)
+    # Core's last pose may predate the stop (the robot drove on until it noticed the lost link), so
+    # take the reference from fresh telemetry received after reconnection.
+    seen = mqtt_core.snapshot()["robots"][0]["received"]
+    mqtt_core.advance(1.0)
+    wait(lambda: mqtt_core.snapshot()["robots"][0]["received"] > seen, mqtt_core)
     paused_at = dict(mqtt_core.snapshot()["robots"][0]["pose"])
     mqtt_core.advance(3.0)
     wait(lambda: mqtt_core.snapshot()["robots"][0]["received"] > 0, mqtt_core)

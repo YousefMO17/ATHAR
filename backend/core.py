@@ -842,6 +842,45 @@ class Core:
                 "label": "LOW / MEDIUM / HIGH / AUTO set a simulated link capacity in ATHAR's own sending path "
                          "(network simulation). Each robot's edge engine chooses its media from what it measures."}
 
+    EXPLORATION_SAVE_S = 15.0
+    FINAL = ("COMPLETED", "INCOMPLETE", "ABORTED")
+
+    def _track_exploration(self, report: dict) -> None:
+        """The persistent record of one LOCAL autonomy run (ATH-402): saved when its state changes,
+        every EXPLORATION_SAVE_S of simulated time, and when it ends."""
+        record = self._exploration
+        if record["state"] in self.FINAL:
+            return
+        changed = report["state"] != record["state"]
+        if not changed and report["sim_time_s"] - self._exploration_saved_at < self.EXPLORATION_SAVE_S:
+            return
+        self._exploration_saved_at = report["sim_time_s"]
+        layers = (self.exploration.evaluation()["layers"] if self.exploration else {})
+        entries = self.semantic.fused() if getattr(self, "semantic", None) else []
+        people = [e for e in entries if e["class"] == "person"]
+        sortie = (self.records["R01"].payload("sim.sortie") or {})
+        record.update({
+            "state": report["state"], "reason": report["reason"], "updated_at": utc_now(),
+            "sim_time_s": report["sim_time_s"], "coverage_m2_jaafar_map": report["coverage_m2"],
+            "coverage_pct_jaafar": (layers.get("R01") or {}).get("coverage_pct"),
+            "coverage_pct_sfaroot": (layers.get("R02") or {}).get("coverage_pct"),
+            "coverage_pct_combined": (layers.get("combined") or {}).get("coverage_pct"),
+            "free_marked_wrongly": (layers.get("combined") or {}).get("free_marked_wrongly"),
+            "sortie_used": any(d["decision"] == "DEPLOY_SCOUT" for d in report["decisions"]),
+            "sortie_state": sortie.get("state"), "rendezvous_version": (report["rendezvous"] or {}).get("version"),
+            "rendezvous": report["rendezvous"], "decision_log": report["decisions"],
+            "decisions": [d["decision"] for d in report["decisions"]],
+            "possible_persons": sum(1 for e in people if e["status"] == "observed"),
+            "confirmed_victims": sum(1 for e in people if (e.get("review") or {}).get("verdict") == "confirmed"),
+            "rejected": sum(1 for e in entries if (e.get("review") or {}).get("verdict") == "rejected"),
+            "semantic_entries": [{k: e[k] for k in ("id", "class", "label", "status", "x_m", "y_m", "observers")}
+                                 for e in entries],
+            "link_profile": self.link_profile,
+            "frames": {r: dict(s) for r, s in self.frame_stats.items()},
+            "evaluation_note": "coverage and accuracy are the engineer's evaluation against the simulator's ground truth",
+        })
+        self._persist("explorations", record["exploration_id"], record)
+
     def semantic_view(self) -> dict | None:
         if not getattr(self, "semantic", None):
             return None
@@ -869,8 +908,18 @@ class Core:
             if not reported:
                 raise Refused("Jaafar's position is not known yet; run the simulation for a moment")
             pose = reported["pose"]
+        plan_id = str(uuid.uuid4())
+        with self._lock:
+            env = self.environment_view() or {}
+            self._exploration = {
+                "exploration_id": plan_id, "experiment_id": self.experiment["id"], "map_id": env.get("map_id"),
+                "map_name": env.get("name"), "knowledge": env.get("knowledge"), "deploy_scout": deploy_scout,
+                "link_profile": self.link_profile, "state": "STARTING", "reason": "", "started_at": utc_now(),
+                "updated_at": utc_now(), "sim_time_s": self.sim_time}
+            self._exploration_saved_at = -1e9
+            self._persist("explorations", plan_id, self._exploration)
         return self.send_command("R01", "MISSION_START", {
-            "plan_id": str(uuid.uuid4()), "replace": False,
+            "plan_id": plan_id, "replace": False,
             "waypoints": [{"waypoint_id": "EXPLORE", "x_m": round(pose["x_m"], 3), "y_m": round(pose["y_m"], 3),
                            "explore": {"radius_m": None, "deploy_scout": deploy_scout}}]}, origin="autonomy")
 
@@ -1080,11 +1129,20 @@ class Core:
         for plan_id, record in self.mission_history.items():
             self._persist("missions", plan_id, record)
 
+    def history_rows(self, table: str) -> list[dict]:
+        with self._lock:
+            return self.archive.all(table)
+
+    def history_csv(self, table: str) -> list[str]:
+        with self._lock:
+            return list(self.archive.csv(table))
+
     def history_view(self) -> dict:
         with self._lock:
             return {"missions": self.archive.latest("missions", 200), "sorties": self.archive.latest("sorties", 100),
                     "experiments": self.archive.latest("experiments", 100),
-                    "counts": {t: self.archive.count(t) for t in ("missions", "sorties", "experiments")},
+                    "explorations": self.archive.latest("explorations", 100),
+                    "counts": {t: self.archive.count(t) for t in ("missions", "sorties", "experiments", "explorations")},
                     "gs_inbox": self.gs_inbox.stats(), "file": str(self.archive.path)}
 
     def _receive_all_sent(self) -> None:
@@ -1166,6 +1224,8 @@ class Core:
                                                      "sync": p.get("sync"), "stages": p["stages"],
                                                      "profile": p["profile"], "reported_at": message["ts"]})
             self._open_sortie = p["sortie_id"]
+        if message["type"] == "sim.autonomy" and not message["replayed"] and getattr(self, "_exploration", None):
+            self._track_exploration(message["payload"])
         if message["type"] == "sim.semantic" and getattr(self, "semantic", None):
             # an observation stays true when it arrives late: replayed ones are merged too (ATH-602)
             self.semantic.ingest(message["sender_id"], message["msg_id"], message["payload"], len(raw), message["replayed"])
