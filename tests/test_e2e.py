@@ -359,10 +359,15 @@ def test_communication_lab_and_broker_over_real_mqtt(page):
     rows = page.get_by_test_id("assign-draft").locator("tbody tr")
     for i, (x, y) in enumerate(targets):
         # The page keeps updating with live data: measure the map where it is now, then click.
-        # A click can land while the layout shifts; click again only if no row was added.
+        # Click the map element itself at a relative position: Playwright scrolls it into view and
+        # refuses if anything covers it (raw page coordinates missed when the page grew above the
+        # map). Click again only if no row was added.
+        svg = page.locator(".assign-map [data-testid=map] > svg")  # the element that handles the click
         for _ in range(3):
-            box = page.locator(".assign-map [data-testid=map-area]").bounding_box()
-            click_world(page, box, area, x, y)
+            svg.scroll_into_view_if_needed()
+            frame, box = svg.bounding_box(), page.locator(".assign-map [data-testid=map-area]").bounding_box()
+            svg.click(position={"x": box["x"] - frame["x"] + (x + area["width_m"] / 2) / area["width_m"] * box["width"],
+                                "y": box["y"] - frame["y"] + (area["height_m"] / 2 - y) / area["height_m"] * box["height"]})
             deadline = time.monotonic() + 3
             while rows.count() == i and time.monotonic() < deadline:
                 time.sleep(0.1)
