@@ -71,6 +71,10 @@ class AssignBody(Strict):
     waypoints: list[Waypoint] = Field(min_length=1, max_length=50)
 
 
+class ReviewBody(Strict):
+    verdict: Literal["confirmed", "rejected"] | None
+
+
 class AutonomyBody(Strict):
     deploy_scout: bool = True
 
@@ -285,6 +289,13 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
         if not view:
             raise HTTPException(404, "no environment inserted")
         return Response(view.png(layer, truth), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/semantic/{entry_id}/review")
+    def semantic_review(entry_id: str, body: ReviewBody):
+        try:
+            return core.review_semantic(entry_id, body.verdict)
+        except Refused as refusal:
+            raise HTTPException(404, str(refusal)) from refusal
 
     @app.post("/api/autonomy/start")
     def autonomy_start(body: AutonomyBody):

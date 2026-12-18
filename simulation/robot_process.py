@@ -150,6 +150,7 @@ class RobotWorker:
             "sortie": self.agent.sortie.report() if self.agent and self.agent.sortie else None,
             "nav": self.agent.nav.view() if self.agent and self.agent.nav else None,
             "perception": self.agent.perception.view() if self.agent and self.agent.perception else None,
+            "semantic": self.agent.semantic.view() if self.agent else None,
         }
 
     def _io(self) -> dict:
@@ -237,6 +238,7 @@ class RobotWorker:
             self.camera = Camera(self.hw.world, env.entities, e.camera_fov_deg, 91, e.camera_range_m,
                                  seed=c.seed * 10 + (1 if self.robot_id == "R01" else 2))
             self._camera_at = None
+            agent.camera_range_m = e.camera_range_m
             backend = perception_backends.load(perception_backends.MODELS_DIR)
             agent.perception = Perception(backend, self.robot_id) if backend else None
         else:

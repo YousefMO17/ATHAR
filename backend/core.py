@@ -17,6 +17,7 @@ from backend.history import HistoryStore
 from mapping.provider import MapCatalog
 from ai_interfaces import perception as perception_backends
 from backend.exploration import ExplorationView
+from backend.semantic import SemanticView
 from simulation import perception_training
 from simulation.world import World
 from backend.network import NetworkLink
@@ -789,6 +790,22 @@ class Core:
                 "label": "Simulated exploration and mapping with known poses; not SLAM. "
                          "Evaluation compares with the simulator's ground truth."}
 
+    def semantic_view(self) -> dict | None:
+        if not getattr(self, "semantic", None):
+            return None
+        raw = {r: (self.supervisor[r].info.get("semantic") or {}).get("raw_bytes") for r in ROBOTS}
+        return self.semantic.view(raw)
+
+    def review_semantic(self, entry_id: str, verdict: str | None) -> dict:
+        """The operator's verdict on a semantic entry: only this can confirm a victim."""
+        with self._lock:
+            try:
+                entry = self.semantic.review(entry_id, verdict, utc_now())
+            except KeyError as error:
+                raise Refused(f"no semantic entry {entry_id}") from error
+            self._event("SEMANTIC_REVIEWED", "info", f"{entry_id} ({entry['class']}): {verdict or 'review cleared'} by operator")
+            return entry
+
     def start_autonomy(self, deploy_scout: bool = True) -> dict:
         """LOCAL autonomy: Jaafar explores the whole map with its own sensor and map, and decides
         itself whether to deploy Sfaroot. It is a mission like any other: pause, resume, cancel and
@@ -842,6 +859,8 @@ class Core:
         self._persist_missions()
         self.run_state, self.tick, self._budget = "ready", 0, 0.0
         self.exploration = self._new_exploration()
+        env = self.maps.load(self.config.environment.map_id) if self.config.environment.map_id else None
+        self.semantic = SemanticView(env.entities if env else ())
         self.sortie_faults = self.config.sortie.faults
         self._script = sorted(self.config.script, key=lambda s: s.at_s)
         now = datetime.now(timezone.utc)
@@ -1093,6 +1112,9 @@ class Core:
                                                      "sync": p.get("sync"), "stages": p["stages"],
                                                      "profile": p["profile"], "reported_at": message["ts"]})
             self._open_sortie = p["sortie_id"]
+        if message["type"] == "sim.semantic" and getattr(self, "semantic", None):
+            # an observation stays true when it arrives late: replayed ones are merged too (ATH-602)
+            self.semantic.ingest(message["sender_id"], message["msg_id"], message["payload"], len(raw), message["replayed"])
         if message["replayed"]:
             # Buffered history sent after a link loss or restart (ATH-301): shown and logged as
             # replayed, never applied to the robot's live state.
@@ -1316,6 +1338,7 @@ class Core:
                 "profile": self.config.sortie.profile,
                 "environment": self.environment_view(),
                 "exploration": self.exploration_view(),
+                "semantic": self.semantic_view(),
                 "buffers": {r: {"report": self.records[r].payload("sim.buffer"),
                                 "age_s": self.records[r]._age("sim.buffer"),
                                 "replayed_seen_by_gs": self.replayed[r]} for r in ROBOTS},

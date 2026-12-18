@@ -38,7 +38,7 @@ def username(identity: str) -> str:
 # What a robot publishes under its own ID.
 PUBLISHED = ("heartbeat", "state/robot", "telemetry/#", "event", "command/ack", "sim/command/ack",
              "sim/status", "sim/mission", "sim/presence", "sim/lab/response", "sim/lab/result",
-             "sim/buffer", "sim/map/update")
+             "sim/buffer", "sim/map/update", "sim/semantic")
 # Final sync (ATH-303): only Sfaroot offers files, only Jaafar asks for them and reports their status.
 SYNC_TOPICS = {"R02": ["sync/manifest", "sim/sync/chunk"], "R01": ["sync/status", "sim/sync/request"]}
 

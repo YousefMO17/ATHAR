@@ -3,7 +3,7 @@ import { post, sendCommand } from "../api";
 import type { PageProps } from "../App";
 import { MissionMap } from "../components/MissionMap";
 import { Panel, Status, type Tone } from "../components/ui";
-import type { ExplorationLayer } from "../types";
+import type { ExplorationLayer, State } from "../types";
 
 const LAYERS = { combined: "Combined", R01: "Jaafar only", R02: "Sfaroot only" } as const;
 type LayerId = keyof typeof LAYERS;
@@ -79,7 +79,7 @@ export function Exploration({ state, samples }: PageProps) {
           </label>
         </>}>
           <MissionMap environment={env} robots={state.robots} samples={samples} area={state.simulation.area} sortie={state.sortie}
-            revealTruth={reveal}
+            revealTruth={reveal} semantic={state.semantic?.entries}
             discovered={view ? { url: `/api/exploration/${layer}.png?truth=${reveal}&v=${version}`, bounds: view.bounds } : null} />
         </Panel>
 
@@ -98,6 +98,8 @@ export function Exploration({ state, samples }: PageProps) {
           </ol>
         </Panel>
       </div>
+
+      <SemanticPanel state={state} />
 
       <Panel title="Evaluation against the simulator's ground truth" note={view
         ? `Measured from the maps the robots shared. Denominator: ${view.evaluation.reachable_floor_m2} m² of floor reachable by the smaller footprint. Map updates received: Jaafar ${view.evaluation.map_updates.R01}, Sfaroot ${view.evaluation.map_updates.R02}.`
@@ -119,5 +121,45 @@ export function Exploration({ state, samples }: PageProps) {
         )}
       </Panel>
     </div>
+  );
+}
+
+/** ATH-602: what the robots concluded they saw. Only the operator can confirm a victim. */
+function SemanticPanel({ state }: { state: State }) {
+  const view = state.semantic;
+  if (!view) return null;
+  const review = (id: string, verdict: "confirmed" | "rejected" | null) =>
+    post(`/semantic/${encodeURIComponent(id)}/review`, { verdict });
+  const ev = view.evaluation, cmp = view.comparison;
+  const kib = (b: number | null | undefined) => (b == null ? "unavailable" : `${(b / 1024).toFixed(1)} KiB`);
+  return (
+    <Panel title="Semantic observations" note={<>Fused from both robots' tracks ({view.tracks} tracks; messages received:
+      Jaafar {view.received.R01 ?? 0}, Sfaroot {view.received.R02 ?? 0}, {view.replayed} after a link loss). A person is a
+      possible person until you review it. Application-level semantic messaging, not physical-layer semantic communication.</>}>
+      {view.entries.length === 0 ? <p className="empty">Nothing observed yet.</p> : (
+        <table className="table semantic-table" data-testid="semantic-table">
+          <thead><tr><th>Entry</th><th>Status</th><th>Position</th><th>Observed by</th><th>Detections</th><th>Operator review</th></tr></thead>
+          <tbody>
+            {view.entries.map((e) => (
+              <tr key={e.id} data-testid={`semantic-row-${e.id}`}>
+                <td><b>{e.label}</b></td><td>{e.status}</td><td>({e.x_m.toFixed(2)}, {e.y_m.toFixed(2)}) m</td>
+                <td>{e.observers.join(", ")}</td><td>{e.observations}</td>
+                <td>{e.class === "person" ? <>
+                  <button onClick={() => review(e.id, "confirmed")} disabled={e.review?.verdict === "confirmed"}>Confirm victim</button>
+                  <button onClick={() => review(e.id, "rejected")} disabled={e.review?.verdict === "rejected"}>Reject</button>
+                  {e.review && <button onClick={() => review(e.id, null)}>Clear</button>}
+                </> : "-"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p data-testid="semantic-comparison">Bytes, measured: semantic messages {kib((cmp.semantic_bytes.R01 ?? 0) + (cmp.semantic_bytes.R02 ?? 0))};
+        raw perception stream {kib((cmp.raw_bytes.R01 ?? 0) + (cmp.raw_bytes.R02 ?? 0))}
+        {cmp.ratio !== null ? ` (raw is ${cmp.ratio}× larger)` : ""}. <small>{cmp.note}</small></p>
+      <p data-testid="semantic-evaluation"><small>Engineer evaluation against the simulator's entities (within {ev.match_radius_m} m):
+        {" "}{ev.correct} correct, {ev.wrong_class} wrong class, {ev.false_positives} false positives, {ev.missed} of {ev.entities} missed;
+        people found {ev.people_found} of {ev.people}.</small></p>
+    </Panel>
   );
 }

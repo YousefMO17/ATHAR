@@ -15,6 +15,7 @@ Buffers are bounded per data class (REQUIREMENTS CR-06):
 |---|---|---|
 | `critical` | events of severity `critical` | nothing is discarded; the new message is refused and counted |
 | `event` | other events | the oldest `event` entry is discarded and counted |
+| `semantic` | `sim.semantic` track updates (ATH-602) | the oldest `semantic` entry is discarded and counted |
 
 Retries use bounded exponential backoff with jitter (CR-07). Replay is rate-limited per call to
 `due` (CR-11).
@@ -28,13 +29,15 @@ from pathlib import Path
 CONFIRM_WAIT_S = 3.0   # first wait for the application acknowledgement
 BACKOFF_MAX_S = 30.0
 JITTER = 0.2           # +/- 20 %
-CAPS = {"critical": 1000, "event": 2000}
+CAPS = {"critical": 1000, "event": 2000, "semantic": 2000}
 
 
 def data_class(message: dict) -> str | None:
     """The durable class of a message, or None if it is not kept."""
     if message["type"] == "event":
         return "critical" if message["payload"]["severity"] == "critical" else "event"
+    if message["type"] == "sim.semantic":  # what the robots concluded they saw (ATH-602)
+        return "semantic"
     return None
 
 
