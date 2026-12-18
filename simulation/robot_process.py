@@ -19,6 +19,8 @@ import traceback
 import uuid
 from pathlib import Path
 
+import numpy as np
+
 from communication.contracts import MessageBuilder
 from communication.faults import FaultInjector, FaultSettings
 from communication.mqtt import MqttSettings, MqttTransport
@@ -36,7 +38,7 @@ from mapping.provider import MapCatalog
 from robotics.navigation import Navigator
 from ai_interfaces import perception as perception_backends
 from robotics.perception import Perception
-from simulation.camera import Camera
+from simulation.camera import Camera, render
 from simulation.sensors import RangeSensor
 from simulation.world import World
 
@@ -56,6 +58,8 @@ class RobotWorker:
         self.transport = transport
         self.sensor = None      # simulated range sensor when an environment is inserted (ATH-502)
         self.camera = None      # simulated camera (ATH-601)
+        self.link_profile = "OFF"  # simulated link capacity for this robot's sending (ATH-603)
+        self._render_rng = np.random.default_rng(robot_id == "R01" and 31 or 32)
         self._camera_at = None
         self._sensed_at = None
         self.data_dir = data_dir
@@ -101,6 +105,12 @@ class RobotWorker:
             result = self.agent.send_lab(request["request_id"], request["to"], request["kind"],
                                          request.get("text", ""))
             return {**self.snapshot(), **result}
+        elif op == "link_profile":
+            if request["profile"] not in ("OFF", "HIGH", "MEDIUM", "LOW", "AUTO"):
+                raise ValueError(f"unknown link profile {request['profile']}")
+            self.link_profile = request["profile"]
+            if self.agent:
+                self.agent.set_link(self.link_profile)
         elif op == "faults":
             self._require_network(powered=False)
             self.set_faults(FaultSettings(**request["values"]))
@@ -221,6 +231,7 @@ class RobotWorker:
             pose_period_s=1 / c.pose_rate_hz, battery_period_s=c.battery_period_s,
             battery_low_pct=c.battery.low_pct, **timing))
         agent.outbox, agent.inbox = self.outbox, self.inbox
+        agent.set_link(self.link_profile)
         env = MAPS.load(c.environment.map_id) if c.environment.map_id else None
         if env:
             # The robot's own map: the imported floor plan in KNOWN MAP; nothing in UNKNOWN ENVIRONMENT.
@@ -333,6 +344,11 @@ class RobotWorker:
                 self._camera_at is None or self.now - self._camera_at >= self.config.environment.camera_period_s - 1e-9):
             self._camera_at = self.now
             self.agent.perceive(self.camera.frame(self.hw.x, self.hw.y, self.hw.yaw))
+        if self.camera and (spec := self.agent.media_request(self.now)):
+            e = self.config.environment
+            image = render(self.hw.world, self.camera.entities, self.hw.x, self.hw.y, self.hw.yaw, tuple(spec["size"]),
+                           e.camera_fov_deg, e.camera_range_m * 1.5, self._render_rng)
+            self.agent.send_frame(image, spec)
 
     def _step(self) -> None:
         if self.powered:

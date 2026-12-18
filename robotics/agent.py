@@ -17,7 +17,9 @@ from robotics.hardware import RobotHardware
 from robotics.mission import MissionError, WaypointMission
 from communication.durable import data_class
 from robotics.explore import Autonomy, Explorer
+from robotics.edge import EdgeEngine
 from robotics.semantic import SemanticMap
+from communication.shaping import LinkShaper
 from robotics.hardware import wrap_angle
 from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
 from robotics.scout import SCOUT_COMMANDS
@@ -82,7 +84,7 @@ class RobotAgent:
         self._acks: OrderedDict[str, tuple[str, dict]] = OrderedDict()
         self._low_battery = False
         self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0, "mission": 0.0, "sortie": 0.0, "buffer": 0.0,
-                     "map": 0.0}
+                     "map": 0.0, "edge": 0.0}
         self.outbox = None  # Outbox: this robot's durable messages until the receiver confirms (ATH-301)
         self.inbox = None   # Inbox: durable messages this robot stored for a peer (ATH-301)
         self._to_confirm: list[str] = []
@@ -94,6 +96,12 @@ class RobotAgent:
         self.autonomy: Autonomy | None = None  # Jaafar's LOCAL autonomy
         self.perception = None  # robotics.perception.Perception when a backend is available (ATH-601)
         self.semantic = SemanticMap(robot_id)  # tracked observations sent as sim.semantic (ATH-602)
+        self.shaper: LinkShaper | None = None  # simulated link capacity in front of MQTT (ATH-603)
+        self.edge = EdgeEngine()               # this robot's media decisions (ATH-603)
+        self.media = False                     # camera frames only while a link profile is selected
+        self._snapshot_for: str | None = None
+        self._frame_seq = 0
+        self.frames_sent = {"count": 0, "bytes": 0}
         self.scout_radius_m = 0.12
         self._full_map = True
         self._peer_map_session: str | None = None
@@ -266,6 +274,9 @@ class RobotAgent:
         self.semantic.raw_bytes += len(json.dumps(blobs, separators=(",", ":")))
         self.semantic.add(detections)
         for track in self.semantic.changed():
+            if self.media and self.edge.mode == "LOW" and track.status == "observed" \
+                    and track.cls in ("person", "hazard") and track.n < 5:
+                self._snapshot_for = track.id  # one small picture of what was found
             message = self.builder.build("sim.semantic", {"sim_time_s": round(self.now, 6), **track.payload(self.robot_id)})
             self.semantic.semantic_bytes += len(json.dumps(message, separators=(",", ":")))
             self.semantic.messages += 1
@@ -400,6 +411,11 @@ class RobotAgent:
             self.publish_autonomy()
         if self.nav and self.map_id and self._is_due("map", MAP_PERIOD_S) and self.state != "OFFLINE":
             self.publish_map()
+        if self.media and self._is_due("edge", 1.0):
+            self.edge.update(now, self.shaper.view() if self.shaper else None)
+            if int(now) % 2 == 0:
+                self.publish_edge()
+        self.drain()
         if (self.outbox or self.inbox) and self._is_due("buffer", MISSION_PERIOD_S):
             self._send(self.builder.build("sim.buffer", {
                 "sim_time_s": round(self.now, 6), "outbox": self.outbox.stats() if self.outbox else None,
@@ -862,11 +878,81 @@ class RobotAgent:
         durable = self.outbox is not None and data_class(message) is not None
         if durable and not self.outbox.put(message, route):
             return  # refused by the class limit; counted in the outbox statistics
-        sent = self.transport.publish(route, json.dumps(message, separators=(",", ":")).encode(), droppable=droppable)
+        data = json.dumps(message, separators=(",", ":")).encode()
+        if self.shaper is not None:  # the simulated link decides when it goes (ATH-603)
+            self.shaper.offer(message["type"], route, data, self.now)
+            if durable:
+                self.outbox.sent(message["msg_id"])  # an attempt; it stays until the receiver confirms it
+            self.drain()
+            return
+        sent = self.transport.publish(route, data, droppable=droppable)
         if durable and sent:
             self.outbox.sent(message["msg_id"])  # stays until the receiver's application confirms it
 
     REPLAY_PER_TICK = 5  # rate limit for sending buffered history (CR-11)
+
+    # ---- adaptive communication (ATH-603) ----------------------------------------------------
+    def set_link(self, profile: str) -> None:
+        """OFF: unshaped, no camera media (earlier behaviour). Otherwise a simulated capacity profile."""
+        if profile == "OFF":
+            if self.shaper:
+                self.drain()
+            self.shaper, self.media = None, False
+            return
+        if self.shaper is None:
+            self.shaper = LinkShaper(profile)
+        else:
+            self.shaper.set_profile(profile)
+        if not self.media:
+            self._due["edge"] = self.now
+        self.media = True
+
+    def drain(self) -> None:
+        if self.shaper is None:
+            return
+        if not self.transport.status().connected:
+            self.shaper.link_lost()
+            return
+        self.shaper.drain(self.now, lambda route, data: self.transport.publish(route, data))
+
+    def media_request(self, now: float) -> dict | None:
+        """What camera image this robot wants now: a live frame for its media mode, or a snapshot of
+        a new person or hazard track in LOW mode. None: no image."""
+        if not self.media:
+            return None
+        if self._snapshot_for:
+            from robotics.edge import SETTINGS
+            return {**SETTINGS["LOW"], "reason": "snapshot", "track_id": self._snapshot_for}
+        spec = self.edge.frame_due(now)
+        return {**spec, "reason": "live", "track_id": None} if spec else None
+
+    def send_frame(self, image, spec: dict) -> None:
+        import base64
+        import io
+        from PIL import Image
+        picture = Image.fromarray(image)
+        if picture.size != tuple(spec["size"]):
+            picture = picture.resize(tuple(spec["size"]))
+        buffer = io.BytesIO()
+        picture.save(buffer, format="JPEG", quality=spec["quality"])
+        jpeg = buffer.getvalue()
+        self._frame_seq += 1
+        if spec["reason"] == "snapshot":
+            self._snapshot_for = None
+        self.frames_sent["count"] += 1
+        self.frames_sent["bytes"] += len(jpeg)
+        self._send(self.builder.build("sim.frame", {
+            "sim_time_s": round(self.now, 6), "frame": self._frame_seq, "captured_at_s": round(self.now, 6),
+            "reason": spec["reason"], "track_id": spec["track_id"], "mode": self.edge.mode,
+            "width": spec["size"][0], "height": spec["size"][1], "quality": spec["quality"],
+            "encoding": "jpeg-base64", "bytes": len(jpeg), "data": base64.b64encode(jpeg).decode("ascii")}),
+            droppable=True)
+
+    def publish_edge(self) -> None:
+        self._send(self.builder.build("sim.edge", {
+            "sim_time_s": round(self.now, 6), **self.edge.view(), "media": self.media,
+            "shaper": self.shaper.view() if self.shaper else None, "frames_sent": dict(self.frames_sent),
+            "semantic_bytes": self.semantic.semantic_bytes}), droppable=True)
 
     def flush_durable(self) -> None:
         """Send buffered history that is due, and confirm what this robot has stored. Called each tick."""
@@ -874,7 +960,11 @@ class RobotAgent:
             return
         if self.outbox:
             for msg_id, route, message in self.outbox.due(self.REPLAY_PER_TICK):
-                if self.transport.publish(route, json.dumps(message, separators=(",", ":")).encode()):
+                data = json.dumps(message, separators=(",", ":")).encode()
+                if self.shaper is not None:
+                    self.shaper.offer(message["type"], route, data, self.now)
+                    self.outbox.sent(msg_id)
+                elif self.transport.publish(route, data):
                     self.outbox.sent(msg_id)
         if self._to_confirm:
             ids, self._to_confirm = self._to_confirm[:100], self._to_confirm[100:]

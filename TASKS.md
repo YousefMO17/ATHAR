@@ -25,6 +25,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-502 | Simulated exploration and LOCAL autonomy: range sensor, own maps, frontiers, map sharing, deploy decision, rendezvous, recovery, Exploration page, evaluation | Owner directive 2026-12-18 (spec sections 4-6, 19-23); `docs/EXPLORATION.md` | In review |
 | ATH-601 | Simulated perception: camera, synthetic appearance features, simulation classifier with measured metrics, `unknown` class, projection; SCTNet adapter | Owner directive 2026-12-18 (spec sections 7-8); `docs/PERCEPTION.md` | In review |
 | ATH-602 | Semantic observations: tracks, durable `sim.semantic`, fusion, operator review, raw-vs-semantic bytes, evaluation, dashboard | Owner directive 2026-12-18 (spec sections 8-9); `docs/SEMANTIC.md` | In review |
+| ATH-603 | Adaptive communication: token bucket, P0-P4, LOW/MEDIUM/HIGH/AUTO network simulation, edge decision engine, simulated camera frames | Owner directive 2026-12-18 (spec section 10); `docs/ADAPTIVE_COMMS.md` | In review |
 
 ## Owner and team inputs
 

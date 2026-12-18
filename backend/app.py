@@ -71,6 +71,10 @@ class AssignBody(Strict):
     waypoints: list[Waypoint] = Field(min_length=1, max_length=50)
 
 
+class LinkProfileBody(Strict):
+    profile: Literal["OFF", "HIGH", "MEDIUM", "LOW", "AUTO"]
+
+
 class ReviewBody(Strict):
     verdict: Literal["confirmed", "rejected"] | None
 
@@ -289,6 +293,21 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
         if not view:
             raise HTTPException(404, "no environment inserted")
         return Response(view.png(layer, truth), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.put("/api/link-profile")
+    def link_profile(body: LinkProfileBody):
+        try:
+            return core.set_link_profile(body.profile)
+        except Refused as refusal:
+            raise HTTPException(409, str(refusal)) from refusal
+
+    @app.get("/api/frames/{robot_id}.jpg")
+    def latest_frame(robot_id: Literal["R01", "R02"]):
+        """The latest simulated camera image this robot sent (rendered from the 2D world)."""
+        jpeg = core.frame(robot_id)
+        if not jpeg:
+            raise HTTPException(404, "no frame received")
+        return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/semantic/{entry_id}/review")
     def semantic_review(entry_id: str, body: ReviewBody):

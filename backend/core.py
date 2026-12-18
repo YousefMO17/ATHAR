@@ -68,6 +68,9 @@ class Core:
         self.recorder = Recorder(deployment.data_dir / "recordings")
         self.supervisor = Supervisor()
         self.records = {robot_id: RobotRecord(robot_id) for robot_id in ROBOTS}
+        self.link_profile = "OFF"  # simulated link capacity (ATH-603); OFF: unshaped, no camera media
+        self.frames: dict[str, dict] = {}
+        self.frame_stats: dict[str, dict] = {}
         self.events: deque[dict] = deque(maxlen=500)
         self.messages: deque[dict] = deque(maxlen=2000)
         self.commands: OrderedDict[str, dict] = OrderedDict()
@@ -790,6 +793,55 @@ class Core:
                 "label": "Simulated exploration and mapping with known poses; not SLAM. "
                          "Evaluation compares with the simulator's ground truth."}
 
+    # ---- adaptive communication (ATH-603) ---------------------------------------------------
+    LINK_PROFILES = ("OFF", "HIGH", "MEDIUM", "LOW", "AUTO")
+
+    def set_link_profile(self, profile: str) -> dict:
+        """A network simulation control: the capacity each robot's sending is shaped to. The robots'
+        own edge engines decide what media to send; they are not told this value."""
+        if profile not in self.LINK_PROFILES:
+            raise Refused(f"unknown link profile {profile}")
+        with self._lock:
+            self.link_profile = profile
+            self._apply_link_profile()
+            self._event("LINK_PROFILE_SET", "info", f"simulated link capacity: {profile}"
+                        + ("" if profile == "OFF" else " (network simulation control, not a radio measurement)"))
+            return self.comms_view()
+
+    def _apply_link_profile(self) -> None:
+        for runtime in self.supervisor.running():
+            self._guard(runtime, lambda r=runtime: r.request("link_profile", profile=self.link_profile))
+
+    def _take_frame(self, robot_id: str, message: dict) -> None:
+        import base64
+        p = message["payload"]
+        try:
+            jpeg = base64.b64decode(p["data"], validate=True)
+        except ValueError:
+            jpeg = b""
+        stats = self.frame_stats.setdefault(robot_id, {"frames": 0, "bytes": 0, "by_mode": {}, "by_reason": {}})
+        stats["frames"] += 1
+        stats["bytes"] += len(jpeg)
+        stats["by_mode"][p["mode"]] = stats["by_mode"].get(p["mode"], 0) + 1
+        stats["by_reason"][p["reason"]] = stats["by_reason"].get(p["reason"], 0) + 1
+        meta = {k: v for k, v in p.items() if k != "data"}
+        meta["age_on_arrival_s"] = round(max(0.0, self.sim_time - p["captured_at_s"]), 3)
+        self.frames[robot_id] = {"jpeg": jpeg, "meta": meta}
+        message["payload"] = {**meta, "data": f"<{len(jpeg)} bytes of JPEG, kept once by ATHAR Core>"}
+
+    def frame(self, robot_id: str) -> bytes | None:
+        entry = self.frames.get(robot_id)
+        return entry["jpeg"] if entry else None
+
+    def comms_view(self) -> dict:
+        robots = {}
+        for r in ROBOTS:
+            robots[r] = {"edge": self.records[r].payload("sim.edge"), "frames": self.frame_stats.get(r),
+                         "last_frame": (self.frames.get(r) or {}).get("meta")}
+        return {"profile": self.link_profile, "robots": robots,
+                "label": "LOW / MEDIUM / HIGH / AUTO set a simulated link capacity in ATHAR's own sending path "
+                         "(network simulation). Each robot's edge engine chooses its media from what it measures."}
+
     def semantic_view(self) -> dict | None:
         if not getattr(self, "semantic", None):
             return None
@@ -859,6 +911,8 @@ class Core:
         self._persist_missions()
         self.run_state, self.tick, self._budget = "ready", 0, 0.0
         self.exploration = self._new_exploration()
+        self.frames, self.frame_stats = {}, {}
+        self._apply_link_profile()
         env = self.maps.load(self.config.environment.map_id) if self.config.environment.map_id else None
         self.semantic = SemanticView(env.entities if env else ())
         self.sortie_faults = self.config.sortie.faults
@@ -1125,6 +1179,8 @@ class Core:
                 p = message["payload"]
                 self._event(p["code"], p["severity"], f"replayed, from {message['ts']}: {p['detail']}", origin=robot_id)
             return
+        if message["type"] == "sim.frame":
+            self._take_frame(robot_id, message)  # keeps the JPEG once; logs see a placeholder
         record = self.records[robot_id]
         if not record.ingest(message):
             return
@@ -1339,6 +1395,7 @@ class Core:
                 "environment": self.environment_view(),
                 "exploration": self.exploration_view(),
                 "semantic": self.semantic_view(),
+                "comms": self.comms_view(),
                 "buffers": {r: {"report": self.records[r].payload("sim.buffer"),
                                 "age_s": self.records[r]._age("sim.buffer"),
                                 "replayed_seen_by_gs": self.replayed[r]} for r in ROBOTS},

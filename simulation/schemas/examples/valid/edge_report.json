@@ -1,0 +1,94 @@
+{
+  "schema_version": "sim-1.8",
+  "msg_id": "00000000-0000-4000-8000-000000000602",
+  "type": "sim.edge",
+  "sender_id": "R01",
+  "mission_id": "M-DEV",
+  "sortie_id": null,
+  "session_id": "11111111-1111-4111-8111-111111111111",
+  "stream_id": "R01.sim.edge",
+  "seq": 0,
+  "ts": "2026-12-15T10:00:00.000Z",
+  "time_basis": "synced",
+  "source": "simulated",
+  "replayed": false,
+  "priority": "normal",
+  "payload": {
+    "sim_time_s": 10.0,
+    "mode": "HIGH",
+    "since_s": 0.0,
+    "decisions": [],
+    "up_after_s": 15.0,
+    "settings": {
+      "size": [
+        640,
+        480
+      ],
+      "quality": 75,
+      "period_s": 1.0
+    },
+    "media": true,
+    "shaper": {
+      "profile": "LOW",
+      "in_force": "LOW",
+      "rate_bytes_per_s": 6000.0,
+      "classes": {
+        "P0": {
+          "queued": 0,
+          "sent": 0,
+          "sent_bytes": 0,
+          "dropped_obsolete": 0,
+          "dropped_overflow": 0,
+          "coalesced": 0,
+          "last_wait_s": 0.0,
+          "max_wait_s": 0.0
+        },
+        "P1": {
+          "queued": 0,
+          "sent": 0,
+          "sent_bytes": 0,
+          "dropped_obsolete": 0,
+          "dropped_overflow": 0,
+          "coalesced": 0,
+          "last_wait_s": 0.0,
+          "max_wait_s": 0.0
+        },
+        "P2": {
+          "queued": 0,
+          "sent": 0,
+          "sent_bytes": 0,
+          "dropped_obsolete": 0,
+          "dropped_overflow": 0,
+          "coalesced": 0,
+          "last_wait_s": 0.0,
+          "max_wait_s": 0.0
+        },
+        "P3": {
+          "queued": 0,
+          "sent": 0,
+          "sent_bytes": 0,
+          "dropped_obsolete": 0,
+          "dropped_overflow": 0,
+          "coalesced": 0,
+          "last_wait_s": 0.0,
+          "max_wait_s": 0.0
+        },
+        "P4": {
+          "queued": 0,
+          "sent": 1,
+          "sent_bytes": 500,
+          "dropped_obsolete": 0,
+          "dropped_overflow": 0,
+          "coalesced": 0,
+          "last_wait_s": 1.0,
+          "max_wait_s": 1.0
+        }
+      }
+    },
+    "frames_sent": {
+      "count": 3,
+      "bytes": 9100
+    },
+    "semantic_bytes": 2400
+  }
+}
