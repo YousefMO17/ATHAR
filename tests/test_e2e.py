@@ -650,6 +650,21 @@ def test_bandwidth_high_to_low_from_the_dashboard(page):
     post(page, "/experiment", {"scenario_id": "stationary"})
 
 
+def test_3d_view_and_glb_export(page):
+    """ATH-404: Mode A extrusion in the browser, heights labelled, GLB export."""
+    post(page, "/simulation/pause")
+    until(lambda: post(page, "/maps/synthetic-apartment-a01/insert", {"knowledge": "known"}).get("map_id")
+          == "synthetic-apartment-a01", 30)
+    open_page(page, "3D View")
+    page.get_by_test_id("viewer3d").wait_for()
+    page.get_by_test_id("heights").get_by_text("assumed").first.wait_for()
+    magic = page.evaluate("fetch('/api/3d/plan.glb').then(r => r.arrayBuffer()).then(b => new TextDecoder().decode(b.slice(0, 4)))")
+    assert magic == "glTF"
+    assert page.evaluate("fetch('/api/3d/measured.json').then(r => r.status)") == 503
+    shot(page, "view3d")
+    post(page, "/experiment", {"scenario_id": "stationary"})
+
+
 def test_shut_down_button_stops_every_process(running, page):
     """Last on purpose: afterwards the fixture starts nothing, so start again for its own stop."""
     base, env = running

@@ -23,6 +23,7 @@ import { Recordings } from "./pages/Recordings";
 import { ScoutOps } from "./pages/ScoutOps";
 import { Settings } from "./pages/Settings";
 import { Telemetry } from "./pages/Telemetry";
+import { View3D } from "./pages/View3D";
 
 export interface PageProps { state: State; samples: Live["samples"]; connected: boolean }
 
@@ -32,6 +33,7 @@ const PAGES: { id: string; title: string; render: (props: PageProps) => ReactNod
   { id: "scout", title: "Scout Operations", render: (p) => <ScoutOps {...p} /> },
   { id: "maps", title: "Map Library", render: (p) => <Maps {...p} /> },
   { id: "exploration", title: "Exploration", render: (p) => <Exploration {...p} /> },
+  { id: "view3d", title: "3D View", render: (p) => <View3D {...p} /> },
   { id: "lab", title: "Simulation Lab", render: (p) => <Lab {...p} /> },
   { id: "telemetry", title: "Telemetry", render: (p) => <Telemetry {...p} /> },
   { id: "comm-lab", title: "Communication Lab", render: (p) => <Communication {...p} /> },
