@@ -43,7 +43,7 @@ def flowing(core):
 def test_event_from_a_cut_link_arrives_once_after_reconnection(mqtt_core):
     flowing(mqtt_core)
     mqtt_core.set_faults("R02", {"link_down": True})
-    wait(lambda: mqtt_core.presence["R02"]["online"] is False, mqtt_core)
+    wait(lambda: mqtt_core.presence.get("R02", {}).get("online") is False, mqtt_core)
     wait(lambda: any("LINK_LOST" in body for _, body in pending_on_sfaroot(flowing(mqtt_core))), mqtt_core)
     assert stored_by_jaafar(mqtt_core, "LINK_LOST") == []  # nothing can have crossed a cut link
 
