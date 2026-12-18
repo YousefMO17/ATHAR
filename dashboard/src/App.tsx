@@ -5,6 +5,7 @@ import { clock, problems, RUN_STATE } from "./format";
 import { notify, useLive, useNotice, type Live } from "./store";
 import type { State } from "./types";
 import { Status, type Tone } from "./components/ui";
+import { AdaptiveComms } from "./pages/AdaptiveComms";
 import { Broker } from "./pages/Broker";
 import { Communication } from "./pages/Communication";
 import { Diagnostics } from "./pages/Diagnostics";
@@ -33,6 +34,7 @@ const PAGES: { id: string; title: string; render: (props: PageProps) => ReactNod
   { id: "lab", title: "Simulation Lab", render: (p) => <Lab {...p} /> },
   { id: "telemetry", title: "Telemetry", render: (p) => <Telemetry {...p} /> },
   { id: "comm-lab", title: "Communication Lab", render: (p) => <Communication {...p} /> },
+  { id: "adaptive", title: "Adaptive Comms", render: (p) => <AdaptiveComms {...p} /> },
   { id: "broker", title: "MQTT Broker", render: (p) => <Broker {...p} /> },
   { id: "network", title: "Network Monitoring", render: (p) => <Network {...p} /> },
   { id: "faults", title: "Network Fault Testing", render: (p) => <Faults {...p} /> },

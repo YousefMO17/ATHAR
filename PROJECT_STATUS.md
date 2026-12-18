@@ -1,6 +1,6 @@
 # Project Status
 
-**Updated:** 2026-12-18 · ATH-602 semantic observations in review · ATH-601 simulated perception in review · ATH-502 exploration and LOCAL autonomy in review · ATH-503 map datasets in review · ATH-501 environments and navigation in review · ATH-303 sync and history in review · ATH-301 durable store in review · ATH-105 in review (pull request 6) · ATH-201 in review (pull request 7) · ATH-103 in review (pull request 8, with the owner acceptance fixes) · **ATH-401 sortie lifecycle in review (branch `feat/ATH-401-sortie-lifecycle`)**
+**Updated:** 2026-12-18 · ATH-603 adaptive communication in review · ATH-602 semantic observations in review · ATH-601 simulated perception in review · ATH-502 exploration and LOCAL autonomy in review · ATH-503 map datasets in review · ATH-501 environments and navigation in review · ATH-303 sync and history in review · ATH-301 durable store in review · ATH-105 in review (pull request 6) · ATH-201 in review (pull request 7) · ATH-103 in review (pull request 8, with the owner acceptance fixes) · **ATH-401 sortie lifecycle in review (branch `feat/ATH-401-sortie-lifecycle`)**
 Mode of work: software first, task by task, assigned by the owner (D-17 to D-20).
 
 | Area | Status | Evidence |
@@ -27,7 +27,8 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 | Simulated perception (ATH-601): forward camera with occlusion, synthetic appearance features (no labels reach the robot), ATHAR's scikit-learn simulation classifier with held-out metrics and an `unknown` class, projection with the robot's own pose; SCTNet adapter reports itself unavailable | Simulation verified (synthetic features, not images; no real-world accuracy) | `tests/test_perception.py`; `docs/PERCEPTION.md`; D-55 |
 | SCTNet (AI team model) | Blocked: needs RGB images (the simulator has none) and an isolated PyTorch environment (not installed) | `ai_interfaces/perception.py` |
 | Semantic observations (ATH-602): robot-side tracks from noisy detections, durable `sim.semantic` (contract sim-1.7), Core fusion of both robots, operator review (only an operator confirms a victim), measured raw-vs-semantic bytes and engineer evaluation, map markers and Semantic panel | Simulation verified | `tests/test_semantic.py`; `docs/SEMANTIC.md`; D-56 |
-| ATH-603, 402, 403, 404 | Approved (owner directive 2026-12-18), not finished | `docs/BACKLOG.md` |
+| Adaptive communication (ATH-603): token bucket with P0-P4 queues on each robot (simulated time), simulated link profiles OFF/LOW/MEDIUM/HIGH/AUTO from the dashboard, robot-side edge decision engine with hysteresis and backoff, simulated camera images as real JPEG payloads, obsolete frames never replayed, Adaptive Comms page | Simulation verified (simulated capacity, not a radio) | `tests/test_adaptive_comms.py`; browser e2e HIGH→LOW; `docs/ADAPTIVE_COMMS.md`; D-57, D-58 |
+| ATH-402, 403, 404 | Approved (owner directive 2026-12-18), not finished | `docs/BACKLOG.md` |
 | Firmware, ROS 2, SLAM | Not started | — |
 | Docker, AWS, Terraform, monitoring tools | Optional, not planned | D-19 |
 | Hardware | Not ready; availability date unknown | `docs/HARDWARE_STATUS.md` |

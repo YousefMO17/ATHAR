@@ -123,6 +123,7 @@ export interface State {
   environment?: EnvironmentView | null;
   exploration?: ExplorationView | null;
   semantic?: SemanticView | null;
+  comms?: CommsView | null;
 }
 
 export interface Dimension { value: number | null; basis: "measured" | "estimated" | "assumed" | "unknown";
@@ -328,4 +329,25 @@ export interface SemanticView {
   evaluation: { entities: number; observed_entries: number; correct: number; wrong_class: number; false_positives: number;
                 missed: number; people: number; people_found: number; match_radius_m: number };
   comparison: { semantic_bytes: Record<RobotId, number>; raw_bytes: Record<RobotId, number | null>; ratio: number | null; note: string };
+}
+
+/** ATH-603: the simulated link profile and each robot's edge decisions and sending queues. */
+export type LinkProfile = "OFF" | "HIGH" | "MEDIUM" | "LOW" | "AUTO";
+export interface ShaperClass {
+  queued: number; sent: number; sent_bytes: number; dropped_obsolete: number; dropped_overflow: number;
+  coalesced: number; last_wait_s: number; max_wait_s: number;
+}
+export interface EdgeReport {
+  sim_time_s: number; mode: "HIGH" | "MEDIUM" | "LOW"; since_s: number; up_after_s: number; media: boolean;
+  decisions: { at_s: number; from: string; to: string; reason: string }[];
+  settings: { size: [number, number]; quality: number; period_s: number | null };
+  shaper: { profile: string; in_force: string; rate_bytes_per_s: number; classes: Record<"P0" | "P1" | "P2" | "P3" | "P4", ShaperClass> } | null;
+  frames_sent: { count: number; bytes: number }; semantic_bytes: number;
+}
+export interface CommsView {
+  profile: LinkProfile; label: string;
+  robots: Record<RobotId, { edge: EdgeReport | null;
+    frames: { frames: number; bytes: number; by_mode: Record<string, number>; by_reason: Record<string, number> } | null;
+    last_frame: { frame: number; mode: string; width: number; height: number; bytes: number; reason: string;
+                  age_on_arrival_s: number; captured_at_s: number } | null }>;
 }

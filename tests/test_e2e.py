@@ -602,6 +602,33 @@ def test_local_autonomy_in_an_unknown_environment(page):
     post(page, "/experiment", {"scenario_id": "stationary"})
 
 
+def test_bandwidth_high_to_low_from_the_dashboard(page):
+    """ATH-603: the operator lowers the simulated link; Jaafar's own edge engine steps its media down,
+    and commands and semantic messages keep flowing first."""
+    post(page, "/simulation/pause")
+    post(page, "/experiment", {"scenario_id": "rescue_docked"})
+    until(lambda: post(page, "/maps/synthetic-apartment-a01/insert", {"knowledge": "known"}).get("map_id")
+          == "synthetic-apartment-a01", 30)
+    open_page(page, "Adaptive Comms")
+    page.evaluate("fetch('/api/simulation-speed', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: '{\"speed\": 2}'})")
+    post(page, "/simulation/run")
+    page.get_by_test_id("profile-HIGH").click()
+    page.get_by_test_id("frame-R01").wait_for(timeout=30_000)
+    assert page.get_by_test_id("edge-R01").get_by_text("HIGH").count() >= 1
+    shot(page, "adaptive-high")
+    page.get_by_test_id("profile-LOW").click()
+    edge = lambda: api(page, "/state")["comms"]["robots"]["R01"]["edge"] or {}
+    until(lambda: edge().get("mode") == "LOW", 120)
+    page.get_by_test_id("edge-R01").get_by_text("LOW", exact=True).wait_for()
+    classes = edge()["shaper"]["classes"]
+    assert classes["P0"]["max_wait_s"] <= 0.1 and classes["P1"]["max_wait_s"] <= 1.0
+    shot(page, "adaptive-low")
+    page.get_by_test_id("profile-OFF").click()
+    post(page, "/simulation/pause")
+    page.evaluate("fetch('/api/simulation-speed', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: '{\"speed\": 1}'})")
+    post(page, "/experiment", {"scenario_id": "stationary"})
+
+
 def test_shut_down_button_stops_every_process(running, page):
     """Last on purpose: afterwards the fixture starts nothing, so start again for its own stop."""
     base, env = running

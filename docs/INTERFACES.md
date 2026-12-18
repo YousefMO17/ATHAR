@@ -168,7 +168,7 @@ history.
 
 Contract v1.0 is **unchanged**. It carries goals such as `ASSIGN_ZONE`, so it cannot express four
 things ATH-101 needs. They live in a separate schema, `simulation/schemas/athar-sim-v1.schema.json`,
-with the same envelope, `schema_version` `sim-1.7` and `source` fixed to `simulated`. Examples are in
+with the same envelope, `schema_version` `sim-1.8` and `source` fixed to `simulated`. Examples are in
 `simulation/schemas/examples/`. Version 1.1 (ATH-105) added the `MISSION_*` commands, the
 `sim.mission` report and the `mission` movement ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)). Version
 1.2 (ATH-201) adds `sim.presence` (retained online/offline, also the MQTT last will) and the
@@ -237,6 +237,16 @@ Version 1.7 (ATH-602, [SEMANTIC](SEMANTIC.md)) adds `sim.semantic`, sent by R01 
 - `backend`: the perception model that produced the detections.
 
 It is durable (class `semantic`). Sfaroot's go to Jaafar's inbox; Jaafar's are confirmed by ATHAR Core.
+
+Version 1.8 (ATH-603, [ADAPTIVE_COMMS](ADAPTIVE_COMMS.md)) adds two types, both from R01 or R02:
+
+- `sim.frame`: a simulated camera image (`jpeg-base64`, at most about 300 KB) with:
+  - the frame number and capture time;
+  - `reason` (live or snapshot);
+  - the media `mode`, size, quality and byte count.
+
+  Frames are never durable and never replayed.
+- `sim.edge`: the robot's edge decision engine (mode, last decisions) and its P0-P4 sending statistics (sent, bytes, queued, waits, drops).
 
 | Needed | Used now | Proposed for v1 later |
 |---|---|---|
