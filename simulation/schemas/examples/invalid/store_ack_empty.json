@@ -1,0 +1,20 @@
+{
+  "schema_version": "sim-1.4",
+  "msg_id": "00000000-0000-4000-8000-000000000414",
+  "type": "sim.store.ack",
+  "sender_id": "R01",
+  "mission_id": "M-DEV",
+  "sortie_id": null,
+  "session_id": "11111111-1111-4111-8111-111111111111",
+  "stream_id": "R01.sim.store.ack",
+  "seq": 0,
+  "ts": "2026-12-15T10:00:00.000Z",
+  "time_basis": "synced",
+  "source": "simulated",
+  "replayed": false,
+  "priority": "operational",
+  "payload": {
+    "receiver": "R01",
+    "msg_ids": []
+  }
+}

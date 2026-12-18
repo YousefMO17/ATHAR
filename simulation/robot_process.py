@@ -28,6 +28,7 @@ from robotics.hardware import wrap_angle
 from robotics.scout import ScoutRole
 from robotics.sortie import DockInputs, SortieError, SortieManager
 from robotics.sortie_store import SortieStore
+from communication.durable import Inbox, Outbox
 from simulation.config import Overrides, SimConfig
 from simulation.hardware import SimulatedHardware
 
@@ -46,6 +47,10 @@ class RobotWorker:
         self._linked = False     # the client has connected since the robot was switched on
         self.halt_latched = False
         self.mqtt_refused = False  # simulated: the broker refuses this robot (SortieFaults.mqtt_refused)
+        # Durable data on this robot's own disk; it outlives experiments and process restarts (ATH-301).
+        folder = data_dir / "robots" / robot_id if data_dir else None
+        self.outbox = Outbox(folder / "outbox.sqlite" if folder else None) if robot_id == "R02" else None
+        self.inbox = Inbox(folder / "inbox.sqlite" if folder else None) if robot_id == "R01" else None
         self.builder = MessageBuilder(robot_id, mission_id, source="simulated")
         self.powered = False
         self.tick = 0
@@ -190,6 +195,7 @@ class RobotWorker:
             area_half_width_m=c.area_width_m / 2, area_half_height_m=c.area_height_m / 2,
             pose_period_s=1 / c.pose_rate_hz, battery_period_s=c.battery_period_s,
             battery_low_pct=c.battery.low_pct, **timing))
+        agent.outbox, agent.inbox = self.outbox, self.inbox
         if not c.rescue:
             return
         if self.robot_id == "R02":
@@ -296,6 +302,7 @@ class RobotWorker:
             self._linked = self._linked or connected
             if self._linked:  # a scout still booting has not lost a link it never had
                 self.agent.link_changed(connected)
+            self.agent.flush_durable()
             self.agent.check_lab_timeouts()
         self.agent.process_commands()
         now = time.monotonic()

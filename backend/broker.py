@@ -37,7 +37,8 @@ def username(identity: str) -> str:
 
 # What a robot publishes under its own ID.
 PUBLISHED = ("heartbeat", "state/robot", "telemetry/#", "event", "command/ack", "sim/command/ack",
-             "sim/status", "sim/mission", "sim/presence", "sim/lab/response", "sim/lab/result")
+             "sim/status", "sim/mission", "sim/presence", "sim/lab/response", "sim/lab/result",
+             "sim/buffer")
 
 
 def robot_topics(robot_id: str) -> tuple[list[str], list[str]]:
@@ -49,11 +50,14 @@ def robot_topics(robot_id: str) -> tuple[list[str], list[str]]:
     if robot_id == "R01":
         write.append("athar/v1/+/R02/command")  # scout assignments and sortie commands
         # Jaafar owns the sortie (ARCHITECTURE 4.1): only it publishes the sortie state (ATH-401)
-        write += ["athar/v1/+/R01/state/sortie", "athar/v1/+/R01/sim/sortie"]
+        write += ["athar/v1/+/R01/state/sortie", "athar/v1/+/R01/sim/sortie",
+                  "athar/v1/+/R01/sim/store/ack"]  # Jaafar confirms what it stored (ATH-301)
     # A robot hears what its peer publishes, but never commands addressed to someone else.
     read = [f"athar/v1/+/{robot_id}/command", f"athar/v1/+/{robot_id}/sim/lab/request",
             "athar/v1/+/GS/sim/lab/response", "athar/v1/+/GS/sim/presence"] \
         + [f"athar/v1/+/{peer}/{t}" for t in PUBLISHED]
+    if robot_id == "R02":
+        read.append("athar/v1/+/R01/sim/store/ack")
     return write, read
 
 

@@ -162,7 +162,7 @@ history.
 
 Contract v1.0 is **unchanged**. It carries goals such as `ASSIGN_ZONE`, so it cannot express four
 things ATH-101 needs. They live in a separate schema, `simulation/schemas/athar-sim-v1.schema.json`,
-with the same envelope, `schema_version` `sim-1.3` and `source` fixed to `simulated`. Examples are in
+with the same envelope, `schema_version` `sim-1.4` and `source` fixed to `simulated`. Examples are in
 `simulation/schemas/examples/`. Version 1.1 (ATH-105) added the `MISSION_*` commands, the
 `sim.mission` report and the `mission` movement ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)). Version
 1.2 (ATH-201) adds `sim.presence` (retained online/offline, also the MQTT last will) and the
@@ -183,6 +183,17 @@ Version 1.3 (ATH-401, [SORTIE_LIFECYCLE](SORTIE_LIFECYCLE.md)) adds the scout so
 The v1 `state.sortie` is used unchanged by Jaafar, and the envelope's `sortie_id` is set during a
 sortie. In Operational Rescue Sfaroot refuses `MISSION_START` from GS ("missions come through
 Jaafar"). GS `STOP` is always accepted.
+
+Version 1.4 (ATH-301, [DURABLE_BUFFER](DURABLE_BUFFER.md)) adds:
+
+- `sim.store.ack`, sent by R01 only: `receiver` (equal to the sender) and 1 to 100 `msg_ids` that
+  Jaafar has committed to its inbox. Only this removes a message from Sfaroot's outbox; an MQTT
+  PUBACK never does.
+- `sim.buffer`, sent by R01 and R02 every 2 s: outbox and inbox statistics (pending per class,
+  capacity, oldest age, stored, confirmed, retransmitted, discarded, refused, duplicates).
+
+Buffered events sent again keep their `msg_id`, `session_id`, `seq` and `ts` and carry
+`replayed: true`. Receivers store them but never apply them as live state.
 
 | Needed | Used now | Proposed for v1 later |
 |---|---|---|
