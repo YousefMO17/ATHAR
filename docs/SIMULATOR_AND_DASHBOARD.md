@@ -15,6 +15,14 @@ Setup installs only inside the project folder. If Node.js is missing it adds a p
 `.venv` to build the dashboard. After setup no Internet is needed. Starting twice opens the running
 instance again. Closing the browser tab does not stop ATHAR. Logs are in `data/logs/`.
 
+After a code update or a dashboard rebuild, the instance that is already running is still the old
+code. `/api/health` reports `code.running` (the fingerprint of the Python code and the built
+dashboard when ATHAR started) and `code.on_disk` (now). If they differ, or the instance is too old
+to report them, the launcher and a dashboard banner say to run `Stop-ATHAR.bat` and then
+`Start-ATHAR.bat`. Nothing restarts by itself, because a restart would end the running experiment.
+A page that fails to draw shows its error in place of the page, and the rest of the command center,
+STOP ALL included, keeps working.
+
 ## 2. Architecture
 
 ```mermaid
@@ -49,6 +57,7 @@ Editable version: [diagrams/athar_simulator.drawio](diagrams/athar_simulator.dra
 | `communication/mqtt.py` | MQTT 5 adapter: one client per identity, QoS, expiry, last will, reconnect ([MQTT](MQTT.md)) |
 | `backend/broker.py` | ATHAR's own Mosquitto process: configuration, hashed passwords, ACL, start and stop |
 | `backend/network.py` | Core's GS client and one endpoint per robot, sorted by sender |
+| `communication/faults.py` | Application-level fault injection inside one MQTT client ([NETWORK_MONITORING](NETWORK_MONITORING.md)) |
 | `robotics/hardware.py` | `RobotHardware` interface |
 | `robotics/motion.py` | Go To controller |
 | `robotics/mission.py` | Waypoint mission queue and states ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)) |
@@ -186,7 +195,8 @@ STOP and STOP ALL are software commands for virtual robots, **not an emergency s
 ## 11. Known limitations
 
 - Motion is ideal; see section 6. Robots can overlap.
-- Sfaroot and Jaafar do not exchange messages with each other yet; both talk to Core.
+- Over local IPC, Sfaroot and Jaafar talk only to Core. Over MQTT they also talk to each other
+  ([MQTT](MQTT.md) section 8).
 - The operational state is `READY` while driving. Sortie states belong to the lifecycle task.
 - `DISABLE_MOTORS` works; other v1 goal commands are refused as not implemented.
 - Robots do not run on their own if Core stops: each process exits with it. This is correct for a
@@ -196,7 +206,60 @@ STOP and STOP ALL are software commands for virtual robots, **not an emergency s
 - The launcher was tested on Windows. It also runs on Linux in CI, without a desktop shortcut.
 - If the project folder moves, run `Setup-ATHAR.bat` again.
 
-## 12. Screens
+## 12. The shared map
+
+`dashboard/src/components/MissionMap.tsx` is the one map of the dashboard. Overview (compact),
+Mission Control and the Communication Lab all use it. It draws what robots report and what the
+operator plans. It never moves a robot.
+
+| Control | What it does |
+|---|---|
+| Drag, mouse wheel, + and − | Pan and zoom; the point under the cursor stays put. On the compact Overview map, Ctrl + wheel zooms |
+| Free, Follow Jaafar, Follow Sfaroot | Keep one robot centred; dragging returns to Free |
+| Fit all, Fit mission, Reset view | Show every robot, target and waypoint; the selected robot's mission or plan; the whole operating area |
+| Layers | Switch robots, headings, labels, travelled paths, planned routes, waypoints, targets, area, grid and link state. Saved in the browser. SLAM, LiDAR, obstacles, explored area, frontiers, victim evidence, semantic labels and radio coverage are listed but disabled: no real data exists yet |
+| Fullscreen (⛶) | The map alone; Exit returns |
+| Scale bar, +x/+y arrows, cursor read-out | Metric scale for the current zoom, axis directions, and the world point under the cursor |
+
+The map declares a frame (`MapFrame`: `frame_id`, `source`, origin, resolution). Today it is always
+`sim_world`, `simulated`, and the badge says SIMULATED. A later ROS 2 source would fill the same
+fields from `/map` and `/tf` and add occupancy and sensor layers. That is not implemented (D-35).
+
+Planned routes are dashed and drawn from the robot's position through the remaining waypoints.
+Travelled paths are solid lines from reported poses. Waypoints are numbered in execution order:
+
+- active: filled, with a halo;
+- reached: green tick;
+- skipped or cancelled: dashed;
+- failed: red.
+
+A dot by each robot shows its MQTT client: green connected, red lost, grey off or unknown.
+
+### Map-based assignment (Communication Lab)
+
+1. Map-based is the default mode. Each click inside the operating area becomes the next waypoint:
+   - the dashboard converts the screen point to metres with the map's own transform;
+   - it checks the point with the same rule the robot uses;
+   - it gives the waypoint the next free ID (`S1`, `S2`, …).
+2. Clicks outside the area are refused with a message.
+3. The list beside the map can reorder (↑ ↓), remove (✕) or edit X/Y. The map numbers follow the
+   list.
+4. The estimate under the list is the straight-line length from Sfaroot through every point. It
+   ignores obstacles and turning.
+5. **Assign** sends the list to Core, which asks Jaafar's process. Jaafar's own client publishes
+   `MISSION_START` to Sfaroot through the broker. Sfaroot accepts or refuses it and runs it with its
+   own mission engine. The dashboard never commands Sfaroot directly for an assignment.
+6. **Manual waypoints** keeps the original text box, one "x, y" per line. Both modes edit the same
+   waypoint list, and switching modes sends nothing.
+7. The status box and **Mission history** come from Sfaroot's acknowledgement and mission reports,
+   and from Jaafar's `SCOUT_*` events:
+   - assignment and mission IDs;
+   - ACK;
+   - active, reached and remaining waypoints;
+   - times;
+   - reason.
+
+## 13. Screens
 
 Real captures from the end-to-end test.
 

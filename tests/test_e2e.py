@@ -82,6 +82,13 @@ def until(condition, timeout_s=20):
     return value
 
 
+def settled_pose(page, robot_id):
+    """The reported pose if it is unchanged 0.4 s later, else None."""
+    first = robot(page, robot_id)["pose"]
+    time.sleep(0.4)
+    return first if robot(page, robot_id)["pose"] == first else None
+
+
 def open_page(page, name):
     page.get_by_role("navigation").get_by_role("link", name=name, exact=True).click()
     page.get_by_role("heading", name=name, level=1).wait_for()
@@ -128,8 +135,9 @@ def test_operator_session(page, tmp_path):
     until(lambda: robot(page, "R01")["movement"] == "stationary")
     stopped = robot(page, "R01")
     assert stopped["linear_mps"] == 0
-    shown = page.get_by_test_id("marker-R01").get_attribute("data-x")
-    assert float(shown) == pytest.approx(stopped["pose"]["x_m"], abs=0.02)
+    # The marker follows the last pose message, which can arrive a moment after the stop report.
+    until(lambda: abs(float(page.get_by_test_id("marker-R01").get_attribute("data-x"))
+                      - robot(page, "R01")["pose"]["x_m"]) <= 0.02, timeout_s=5)
     assert robot(page, "R02")["pose"] == other
 
     # Send Sfaroot to a target and watch it approach gradually.
@@ -212,7 +220,9 @@ def test_waypoint_missions_from_the_map(page):
     until(lambda: robot(page, "R01")["mission"]["progress"]["reached"] >= 1)
     page.get_by_role("button", name="Pause mission").last.click()
     until(lambda: robot(page, "R01")["mission"]["state"] == "PAUSED")
-    held = robot(page, "R01")["pose"]
+    # The PAUSED report can arrive just before the pose of the tick in which Jaafar stopped (separate
+    # MQTT messages): take the pose once it has settled, then it must not change.
+    held = until(lambda: settled_pose(page, "R01"), timeout_s=5)
     sfaroot = robot(page, "R02")["distance_m"]
     time.sleep(1)
     assert robot(page, "R01")["pose"] == held
@@ -299,31 +309,150 @@ def test_message_inspector_shows_real_traffic(page):
     shot(page, "message-inspector")
 
 
+def lab_send(page, source, to, kind):
+    before = len(api(page, "/network")["lab"])
+    page.get_by_label("Sender").select_option(source)
+    page.get_by_label("Receiver").select_option(to)
+    page.get_by_label("Request type").select_option(kind)
+    page.get_by_role("button", name="Send", exact=True).click()
+    until(lambda: len(api(page, "/network")["lab"]) > before)
+    entry = until(lambda: next((e for e in [api(page, "/network")["lab"][-1]] if e["outcome"] != "pending"), None))
+    return entry
+
+
+def click_world(page, map_box, area, x_m, y_m):
+    """Click a world point on the map whose operating area is drawn in `map_box`."""
+    page.mouse.click(map_box["x"] + (x_m + area["width_m"] / 2) / area["width_m"] * map_box["width"],
+                     map_box["y"] + (area["height_m"] / 2 - y_m) / area["height_m"] * map_box["height"])
+
+
 def test_communication_lab_and_broker_over_real_mqtt(page):
-    """Real requests between three independent MQTT clients through ATHAR's own Mosquitto."""
+    """Owner acceptance: robot-to-robot requests in both directions through ATHAR's own Mosquitto,
+    a map-made mission sent by Jaafar to Sfaroot, and the result reaching Jaafar and GS."""
     network = api(page, "/network")
     assert network["active"] == "mqtt" and network["broker"]["state"] == "running", network["broker"]
     open_page(page, "Communication Lab")
-    page.get_by_label("Sender").select_option("R01")
-    page.get_by_label("Receiver").select_option("R02")
-    page.get_by_role("button", name="Send", exact=True).click()
-    page.get_by_label("Sender").select_option("GS")
-    page.get_by_label("Receiver").select_option("R01")
-    page.get_by_label("Request type").select_option("position")
-    page.get_by_role("button", name="Send", exact=True).click()
-    until(lambda: [e["outcome"] for e in api(page, "/network")["lab"]][-2:] == ["answered", "answered"])
-    assert all(e["rtt_ms"] > 0 for e in api(page, "/network")["lab"])
-    page.locator("[data-outcome=answered]").first.wait_for()
-    page.get_by_role("button", name="Assign 3 waypoints to Sfaroot").click()
-    until(lambda: (robot(page, "R02")["mission"] or {}).get("state") in ("RUNNING", "COMPLETED"))
-    assert [m for m in api(page, "/messages?limit=2000") if m["direction"] == "peer" and m["type"] == "sim.command"]
-    shot(page, "communication-lab")
+    for source, to, kind in [("R01", "R02", "ping"), ("R01", "R02", "battery"), ("R02", "R01", "ping"),
+                             ("R02", "R01", "battery"), ("R02", "R01", "notify"), ("GS", "R01", "position")]:
+        entry = lab_send(page, source, to, kind)
+        assert entry["outcome"] == "answered" and entry["rtt_ms"] > 0, entry
+        if (source, to, kind) == ("R01", "R02", "ping"):
+            page.get_by_test_id("lab-trace").get_by_text("Sender received the answer").wait_for()
+            shot(page, "comm-r01-to-r02-ping")
+        if (source, to, kind) == ("R02", "R01", "battery"):
+            shot(page, "comm-r02-to-r01")
+
+    # Map-based assignment is the default: three clicks near Sfaroot, reorder, assign through Jaafar.
+    post(page, "/simulation/run")
+    area = api(page, "/state")["simulation"]["area"]
+    scout = robot(page, "R02")["pose"]
+    assert page.get_by_role("radio", name="Map-based").get_attribute("aria-checked") == "true"
+    assignment_map = page.locator(".assign-map")
+    assignment_map.scroll_into_view_if_needed()
+    page.locator(".assign-map").get_by_role("button", name="Reset view").click()
+    targets = [(scout["x_m"] + 1.0, scout["y_m"]), (scout["x_m"] + 1.0, scout["y_m"] + 1.0), (scout["x_m"], scout["y_m"] + 1.0)]
+    targets = [(max(-area["width_m"] / 2 + 0.5, min(area["width_m"] / 2 - 0.5, x)),
+                max(-area["height_m"] / 2 + 0.5, min(area["height_m"] / 2 - 0.5, y))) for x, y in targets]
+    rows = page.get_by_test_id("assign-draft").locator("tbody tr")
+    for i, (x, y) in enumerate(targets):
+        # The page keeps updating with live data: measure the map where it is now, then click.
+        box = page.locator(".assign-map [data-testid=map-area]").bounding_box()
+        click_world(page, box, area, x, y)
+        until(lambda: rows.count() == i + 1, timeout_s=5)
+    page.get_by_role("button", name="Move S3 earlier").click()
+    order = [rows.nth(i).locator("td").nth(1).inner_text() for i in range(3)]
+    assert order == ["S1", "S3", "S2"]
+    for i, waypoint_id in enumerate(order):  # numbered on the map in the chosen order
+        assert page.locator(f".assign-map [data-testid=waypoint-{waypoint_id}]").get_attribute("data-label") == str(i + 1)
+    shot(page, "map-assignment-draft")
+    page.get_by_role("button", name="Assign 3 waypoints through Jaafar").click()
+    record = lambda: api(page, "/network")["history"][0]
+    until(lambda: record()["coordinator"] == "R01" and record()["status"] in ("running", "completed"))
+    peer = [m for m in api(page, "/messages?limit=2000") if m["direction"] == "peer" and m["type"] == "sim.command"]
+    assert peer and peer[-1]["source"] == "R01" and peer[-1]["destination"] == "R02"  # Jaafar sent it, not GS
+    page.get_by_test_id("assignment-status").scroll_into_view_if_needed()
+    shot(page, "sfaroot-executing-assignment")
+    until(lambda: record()["status"] == "completed", timeout_s=90)
+    until(lambda: (record()["coordinator_informed"] or {}).get("code") == "SCOUT_COMPLETED")
+    mission = robot(page, "R02")["mission"]
+    reached = sorted((w for w in mission["waypoints"] if w["status"] == "reached"), key=lambda w: w["at_s"])
+    assert [w["waypoint_id"] for w in reached] == order
+    page.get_by_test_id("assignment-state").get_by_text("Completed", exact=True).wait_for()
+    shot(page, "assignment-completed")
+    page.get_by_test_id("mission-history").scroll_into_view_if_needed()
+    page.get_by_test_id("link-health").scroll_into_view_if_needed()
+    shot(page, "communication-diagnostics")
+    post(page, "/simulation/pause")
+
     open_page(page, "MQTT Broker")
     for identity in ("GS", "R01", "R02"):
         page.get_by_test_id(f"client-{identity}").get_by_text("Connected").wait_for()
     shot(page, "mqtt-broker")
-    post(page, "/commands", {"robot_id": "R02", "name": "MISSION_CANCEL",
-                              "params": {"plan_id": robot(page, "R02")["mission"]["plan_id"]}})
+
+
+def test_shared_map_controls(page):
+    """Follow mode, layers, fit and fullscreen on Mission Control; clicks stay accurate after zooming."""
+    open_page(page, "Mission Control")
+    area = api(page, "/state")["simulation"]["area"]
+    the_map = page.get_by_test_id("map")
+    the_map.get_by_role("radio", name="Follow Sfaroot").click()
+    assert the_map.get_attribute("data-follow") == "R02"
+    the_map.get_by_role("radio", name="Free").click()
+    the_map.get_by_role("button", name="Layers").click()
+    page.get_by_role("group", name="Map layers").get_by_label("Travelled paths").uncheck()
+    assert page.get_by_test_id("trail-R01").count() == 0
+    assert page.get_by_role("group", name="Map layers").get_by_label("Occupancy grid (SLAM)").is_disabled()
+    page.get_by_role("group", name="Map layers").get_by_label("Travelled paths").check()
+    the_map.get_by_role("button", name="Layers").click()
+    the_map.get_by_role("button", name="Zoom in").click()
+    the_map.get_by_role("button", name="Zoom in").click()
+    the_map.get_by_role("button", name="Fit all").click()
+    assert page.get_by_test_id("scale-bar").get_attribute("data-metres")
+    # After zooming, a click still lands on the world point under the cursor.
+    page.get_by_role("radio", name="Single Go To").click()
+    the_map.get_by_role("button", name="Zoom in").click()  # zoomed and fitted: not the home view
+    box = page.get_by_test_id("map-area").bounding_box()  # the operating area as drawn now
+    visible = page.get_by_test_id("map").bounding_box()
+    sx, sy = visible["x"] + visible["width"] * 0.55, visible["y"] + visible["height"] * 0.6
+    expected = (-area["width_m"] / 2 + (sx - box["x"]) / box["width"] * area["width_m"],
+                area["height_m"] / 2 - (sy - box["y"]) / box["height"] * area["height_m"])
+    page.mouse.click(sx, sy)
+    draft = page.get_by_test_id("draft-target").locator("text").text_content()
+    x, y = (float(v) for v in draft.split(","))
+    assert abs(x - expected[0]) < 0.05 and abs(y - expected[1]) < 0.05, (x, y, expected)
+    shot(page, "mission-control-map")
+    the_map.get_by_role("button", name="Fullscreen map").click()
+    until(lambda: page.evaluate("() => document.fullscreenElement !== null"))
+    the_map.get_by_role("button", name="Leave fullscreen").click()
+    until(lambda: page.evaluate("() => document.fullscreenElement === null"))
+
+
+def test_network_monitoring_and_fault_testing(page):
+    """Probes through the real broker, then an injected delay and a cut link on one robot client."""
+    open_page(page, "Network Monitoring")
+    page.get_by_role("button", name="Start probing").click()
+    links = lambda: {l["link"]: l for l in api(page, "/network")["monitor"]["links"]}
+    until(lambda: all(l["answered"] >= 3 for l in links().values()))
+    open_page(page, "Network Fault Testing")
+    form = page.get_by_test_id("faults-R02")
+    form.get_by_label("Added delay").fill("150")
+    form.get_by_role("button", name="Apply").click()
+    until(lambda: (api(page, "/network")["monitor"]["faults"]["R02"] or {}).get("delay_ms") == 150)
+    start = links()["GS→R02"]["probes"]
+    until(lambda: links()["GS→R02"]["probes"] >= start + 3)
+    assert links()["GS→R02"]["last_ms"] >= 300  # 150 ms in, 150 ms out, inside R02's client
+    form.get_by_role("button", name="Cut link").click()
+    form.get_by_role("button", name="Confirm: R02 leaves the broker").click()
+    until(lambda: {c["identity"]: c["presence"] for c in api(page, "/network")["clients"]}["R02"] is False)
+    shot(page, "network-fault-testing")
+    form.get_by_role("button", name="Restore link").click()
+    until(lambda: {c["identity"]: c["connected"] for c in api(page, "/network")["clients"]}["R02"] is True)
+    form.get_by_role("button", name="Clear faults").click()
+    until(lambda: not (api(page, "/network")["monitor"]["faults"]["R02"] or {}).get("active", True))
+    open_page(page, "Network Monitoring")
+    page.wait_for_timeout(1500)
+    shot(page, "network-monitoring")
+    page.get_by_role("button", name="Stop probing").click()
 
 
 def test_physical_modes_cannot_be_started(page):
@@ -355,13 +484,33 @@ def test_a_crashed_robot_is_visible_and_can_be_restarted(page):
 def test_layout_has_no_horizontal_overflow(page):
     for width, height in ((1366, 768), (1920, 1080)):
         page.set_viewport_size({"width": width, "height": height})
-        for link in page.get_by_role("navigation").get_by_role("link").all()[1:11]:
+        for link in page.get_by_role("navigation").get_by_role("link").all()[1:13]:
             link.click()
             page.wait_for_timeout(150)
+            # A scrollbar appearing while the page first draws can stick out for a frame; what the
+            # operator sees once the page has settled (within a second) must not overflow.
+            for _ in range(10):
+                if page.evaluate("""() => { const m = document.querySelector('main');
+                        return m.scrollWidth - m.clientWidth; }""") == 0:
+                    break
+                page.wait_for_timeout(100)
             wide = page.evaluate("""() => { const m = document.querySelector('main');
                 const t = document.querySelector('.topbar');
                 return [m.scrollWidth - m.clientWidth, t.scrollWidth - t.clientWidth]; }""")
-            assert wide == [0, 0], (link.inner_text(), width, wide)
+            if wide != [0, 0]:  # name what sticks out, so a failure on another OS can be fixed
+                culprits = page.evaluate("""() => { const m = document.querySelector('main');
+                    const edge = m.getBoundingClientRect().left + m.clientWidth;
+                    // past main's content box (its right padding counts as overflow too), or text
+                    // spilling out of its own box, which no element rectangle shows
+                    const inner = edge - parseFloat(getComputedStyle(m).paddingRight);
+                    const out = [...document.querySelectorAll('main *, .topbar *')]
+                        .filter(e => e.getBoundingClientRect().right > inner + 1
+                                     || (e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1
+                                         && getComputedStyle(e).overflowX === 'visible'));
+                    return out.filter(e => !out.includes(e.parentElement)).slice(0, 6).map(e =>
+                        `${e.tagName}.${e.className.baseVal ?? e.className} +${Math.round(e.getBoundingClientRect().right - edge)}px`
+                        + ` "${(e.textContent || '').slice(0, 40)}"`); }""")
+                assert wide == [0, 0], (link.inner_text(), width, wide, culprits)
         open_page(page, "Mission Control")
         page.wait_for_timeout(200)
         area = page.get_by_test_id("map-area").bounding_box()

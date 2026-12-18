@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import logo from "./athar.svg";
 import { post } from "./api";
 import { clock, problems, RUN_STATE } from "./format";
@@ -8,6 +8,8 @@ import { Status, type Tone } from "./components/ui";
 import { Broker } from "./pages/Broker";
 import { Communication } from "./pages/Communication";
 import { Diagnostics } from "./pages/Diagnostics";
+import { Faults } from "./pages/Faults";
+import { Network } from "./pages/Network";
 import { Lab } from "./pages/Lab";
 import { Messages } from "./pages/Messages";
 import { Mission } from "./pages/Mission";
@@ -26,6 +28,8 @@ const PAGES: { id: string; title: string; render: (props: PageProps) => ReactNod
   { id: "telemetry", title: "Telemetry", render: (p) => <Telemetry {...p} /> },
   { id: "comm-lab", title: "Communication Lab", render: (p) => <Communication {...p} /> },
   { id: "broker", title: "MQTT Broker", render: (p) => <Broker {...p} /> },
+  { id: "network", title: "Network Monitoring", render: (p) => <Network {...p} /> },
+  { id: "faults", title: "Network Fault Testing", render: (p) => <Faults {...p} /> },
   { id: "messages", title: "Message Inspector", render: () => <Messages /> },
   { id: "recordings", title: "Recordings", render: (p) => <Recordings {...p} /> },
   { id: "diagnostics", title: "System Diagnostics", render: (p) => <Diagnostics {...p} /> },
@@ -101,10 +105,51 @@ export function App() {
               : "Waiting for ATHAR Core…"}
           </p>
         )}
+        <StaleCode connected={connected} />
         <Notice />
-        {future ? <FutureModule module={future} /> : state && active.render({ state, samples, connected })}
+        {future ? <FutureModule module={future} /> : state && (
+          <PageBoundary key={active.id} page={active.title}>{active.render({ state, samples, connected })}</PageBoundary>
+        )}
       </main>
     </div>
+  );
+}
+
+/** One page failing to draw must not blank the whole command center (STOP ALL stays usable). */
+export class PageBoundary extends Component<{ page: string; children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="banner bad" role="alert" data-testid="page-error">
+        <p><b>{this.props.page} could not be drawn.</b> The rest of ATHAR keeps running and STOP ALL still works.</p>
+        <p>Most often the running ATHAR Core is older than this dashboard: run Stop-ATHAR.bat, then Start-ATHAR.bat.</p>
+        <p className="muted">Error: {this.state.error.message}</p>
+        <button onClick={() => this.setState({ error: null })}>Try again</button>
+      </div>
+    );
+  }
+}
+
+/** Warn when the running Core was started from older code than is on disk now. */
+function StaleCode({ connected }: { connected: boolean }) {
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    if (!connected) return;
+    let live = true;
+    const check = () => fetch("/api/health", { method: "GET" }).then((r) => r.json())
+      .then((h) => { if (live) setStale(h.code ? Boolean(h.code.stale) : true); }).catch(() => undefined);
+    check();
+    const timer = setInterval(check, 30_000);
+    return () => { live = false; clearInterval(timer); };
+  }, [connected]);
+  if (!stale) return null;
+  return (
+    <p className="banner warn" role="status" data-testid="stale-code">
+      This ATHAR instance was started before the latest update, so some pages may not work. Run Stop-ATHAR.bat,
+      then Start-ATHAR.bat, to load the new version.
+    </p>
   );
 }
 

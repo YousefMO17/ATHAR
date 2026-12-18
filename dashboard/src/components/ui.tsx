@@ -42,7 +42,7 @@ export function ConfirmButton(props: {
     return () => clearTimeout(timer);
   }, [armed]);
   return (
-    <button className={`${props.className ?? ""} ${armed ? "armed" : ""}`} disabled={props.disabled}
+    <button type="button" className={`${props.className ?? ""} ${armed ? "armed" : ""}`} disabled={props.disabled}
       onClick={() => { if (armed) props.onConfirm(); setArmed(!armed); }}>
       {armed ? props.confirm : props.label}
     </button>

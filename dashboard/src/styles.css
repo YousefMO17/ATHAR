@@ -87,12 +87,13 @@ nav summary { padding: 6px 14px; color: var(--muted); cursor: pointer; }
 .health { text-decoration: none; }
 .stop-all { background: var(--stop); border-color: #ff7a80; color: #fff; font-size: 16px; font-weight: 700; padding: 6px 18px; min-height: 42px; }
 .stop-all:hover:not(:disabled) { background: #ea3b44; }
-main { overflow: auto; padding: 14px 16px 24px; }
+main { overflow: auto; scrollbar-gutter: stable; padding: 14px 16px 24px; }
 
 .banner { border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; border: 1px solid; }
 .banner.bad { background: #35151a; border-color: #8c3238; }
 .banner.warn { background: #33270f; border-color: #8a6720; }
 .banner.good { background: #10291f; border-color: #28614a; }
+.banner.info { background: #12223a; border-color: #2f4e78; }
 .toast { position: fixed; right: 16px; bottom: 16px; z-index: 5; max-width: 520px; margin: 0; display: flex; gap: 12px; align-items: center; box-shadow: 0 8px 30px #000a; }
 
 /* ---- shared pieces ---- */
@@ -325,6 +326,20 @@ button.link { background: none; border: none; padding: 0; min-height: 0; color: 
 .assign textarea { width: 100%; resize: vertical; font-family: ui-monospace, Consolas, monospace; }
 .assign button { margin-top: 22px; }
 .assign .values { grid-column: 1 / -1; }
+
+/* ---- network monitoring and fault testing (ATH-103) ---- */
+.network, .faults { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.network > .banner, .faults > .banner { grid-column: 1 / -1; margin: 0; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: baseline; }
+.rtt-chart { margin: 12px 0 0; }
+.rtt-chart svg { width: 100%; height: 170px; display: block; }
+.rtt-chart path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.rtt-chart .grid { stroke: #1d2a3d; }
+.rtt-chart text { fill: #8fa1b8; font-size: 11px; }
+.rtt-chart figcaption { display: flex; gap: 16px; font-size: 12px; color: #8fa1b8; }
+.fault-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin-bottom: 12px; }
+.fault-form .row { grid-column: 1 / -1; }
+ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .modes { grid-column: 1 / -1; }
 .mode-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .mode-list article { border: 1px solid var(--line); border-radius: 6px; padding: 12px; display: grid; gap: 8px; align-content: start; justify-items: start; }
@@ -347,7 +362,7 @@ button.link { background: none; border: none; padding: 0; min-height: 0; color: 
 @media (max-width: 1100px) {
   .shell { grid-template-columns: 170px minmax(0, 1fr); }
   .brand small, .mode, .health { display: none; }
-  .cards, .overview, .lab, .telemetry, .diagnostics, .settings, .comm, .broker { grid-template-columns: minmax(0, 1fr); }
+  .cards, .overview, .lab, .telemetry, .diagnostics, .settings, .comm, .broker, .network, .faults { grid-template-columns: minmax(0, 1fr); }
   .assign { grid-template-columns: 1fr; }
   .charts, .mode-list { grid-template-columns: 1fr 1fr; }
   .recording { grid-template-columns: 1fr; }
@@ -357,3 +372,84 @@ button.link { background: none; border: none; padding: 0; min-height: 0; color: 
   .map-panel .map { min-height: 380px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---- shared mission map (owner acceptance upgrade) ---- */
+.map { background: #070d15; }
+.map.full { border-radius: 0; }
+.map .area { fill: #0c1724; stroke: #5b7699; stroke-width: 1.5; }
+.map .area.plain { stroke: none; }
+.map .grid { stroke: #8aa6cc; stroke-opacity: 0.09; }
+.map .axis { stroke: #8aa6cc; stroke-opacity: 0.35; }
+.map .tick { fill: #7d8fa7; font-size: 11px; font-variant-numeric: tabular-nums; }
+.map .trail { stroke-width: 2; stroke-opacity: 0.85; stroke-linejoin: round; }
+.map .planned { stroke-dasharray: 8 5; stroke-opacity: 0.75; }
+.map .marker .body { stroke: #050a10; stroke-width: 1.2; }
+.map .marker .track { fill: #26354a; stroke: #050a10; stroke-width: 0.8; }
+.map .marker .nose { stroke: #050a10; stroke-width: 1; }
+.map .marker .heading { stroke-width: 1.5; stroke-opacity: 0.8; stroke-dasharray: 3 2; }
+.map .marker .link { stroke: #050a10; stroke-width: 1.5; }
+.map .marker .link.ok { fill: var(--good); }
+.map .marker .link.lost { fill: var(--bad); }
+.map .marker .link.off, .map .marker .link.unknown { fill: var(--muted); }
+.map .marker text { font-weight: 600; letter-spacing: 0.02em; }
+.map .waypoint.active .halo { animation: none; }
+.map .scale path, .map .compass path { fill: none; stroke: #c5d3e6; stroke-width: 1.5; }
+.map .scale text, .map .compass text { fill: #c5d3e6; font-size: 11px; }
+.map-tools { flex-wrap: wrap; justify-content: flex-end; max-width: 75%; }
+.map-tools button { padding: 3px 9px; font-size: 12.5px; background: #0f1b2acc; }
+.map-tools button[aria-pressed="true"], .map-follow button[aria-checked="true"] { border-color: var(--accent, #6ea8ff); color: #fff; }
+.map-follow { display: inline-flex; }
+.map-follow button { border-radius: 0; }
+.map-follow button:first-child { border-radius: 4px 0 0 4px; }
+.map-follow button:last-child { border-radius: 0 4px 4px 0; }
+.layers-anchor { position: relative; }
+.map-layers { position: absolute; top: calc(100% + 6px); right: 0; z-index: 2; display: grid; gap: 3px; padding: 10px 12px; min-width: 230px;
+  background: #0b1420f2; border: 1px solid var(--line); border-radius: 4px; font-size: 12.5px; }
+.map-layers label { display: flex; gap: 6px; align-items: center; }
+.map-layers label.future { color: var(--muted); }
+.map-layers p { margin: 6px 0 2px; color: var(--muted); font-size: 11.5px; }
+.map-note .badge { font-size: 10.5px; letter-spacing: 0.08em; padding: 0 5px; border: 1px solid #ffd98a88; color: #ffd98a; border-radius: 3px; }
+
+/* ---- Communication Lab: flow, trace, health, assignment ---- */
+.comm .lab-log tr.clickable { cursor: pointer; }
+.comm .lab-log tr[aria-selected="true"] { background: #1b2f4c; }
+.comm .trace-row td { background: #0b1420; padding: 8px 12px; }
+.trace { margin: 0; padding-left: 20px; display: grid; gap: 3px; font-size: 12.5px; }
+.trace .stage b { font-weight: 600; }
+.trace .stage.completed b, .trace .stage.response_received b { color: var(--good); }
+.trace .stage.timeout b, .trace .stage.not_sent b, .trace .stage.validation_error b { color: var(--bad); }
+.trace .stage.destination_refused b, .trace .stage.refused b { color: var(--warn); }
+.trace .stage.pending { color: var(--muted); }
+.flow { width: 100%; max-width: 640px; height: auto; display: block; margin: 0 auto; }
+.flow .node rect { fill: #0f1b2a; stroke: #4a617f; stroke-width: 1.2; }
+.flow .node.sender rect, .flow .node.receiver rect { stroke-width: 2; }
+.flow .node.R01 rect { stroke: var(--r01); }
+.flow .node.R02 rect { stroke: var(--r02); }
+.flow .node.GS rect { stroke: #c9a2ff; }
+.flow .node.idle { opacity: 0.45; }
+.flow .node text { fill: var(--text); font-size: 13px; }
+.flow .leg { stroke-width: 2.2; }
+.flow .leg.seen { stroke: var(--good); }
+.flow .leg.waiting { stroke: var(--muted); stroke-dasharray: 5 5; }
+.flow .leg.missing { stroke: var(--bad); stroke-dasharray: 5 5; }
+.flow .flow-caption { fill: var(--muted); font-size: 12px; }
+.assignment .segmented { margin-bottom: 10px; }
+.assign-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 14px; }
+.assign-map .map { height: 460px; }
+.assign-side { display: grid; gap: 10px; align-content: start; }
+.assign-side textarea { width: 100%; font-family: ui-monospace, Consolas, monospace; }
+.values.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.row-tools { display: flex; gap: 3px; }
+.row-tools button { padding: 1px 7px; }
+.waypoint-table .field input { width: 70px; }
+.button-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.assignment-status { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.callout.bad { color: var(--bad); }
+@media (max-width: 1100px) { .assign-grid { grid-template-columns: 1fr; } }
+
+.map .map-legend { top: auto; bottom: 46px; left: 40px; max-width: calc(100% - 140px); }
+.flow .flow-key { fill: var(--muted); font-size: 11px; }
+.flow .leg { marker-end: url(#arrow); }
+.flow .leg.request { stroke-width: 3; }
+.flow .leg.answer { stroke-width: 1.4; }
+.assignment-status dd, .assign-side dd { white-space: normal; overflow-wrap: anywhere; min-width: 0; }

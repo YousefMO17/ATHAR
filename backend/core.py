@@ -29,7 +29,15 @@ COMMAND_TTL_MS = 2000
 ACK_TIMEOUT_S = 3.0
 TERMINAL = {"rejected", "completed", "cancelled", "failed"}
 LAB_TIMEOUT_S = 3.0
+MISSION_STATUS = {"RUNNING": "running", "PAUSED": "paused", "COMPLETED": "completed",
+                  "CANCELLED": "cancelled", "FAILED": "failed"}
+OPEN_MISSION = ("submitted", "accepted", "running", "paused")
+TRACE_ORDER = {"created": 0, "published": 1, "not_sent": 1.5, "seen_on_broker": 2, "destination_answered": 3,
+               "destination_refused": 3, "validation_error": 3.5, "response_received": 4}
 LAB_KINDS = ("ping", "status", "position", "battery", "notify")
+PROBE_LINKS = (("GS", "R01"), ("GS", "R02"), ("R01", "R02"))
+MONITOR_PERIOD_S = 1.0
+SERIES = 180  # points kept per link: three minutes at one probe per second
 
 log = logging.getLogger("athar.core")
 
@@ -74,6 +82,14 @@ class Core:
         self.broker_failure: dict | None = None
         self.presence: dict[str, dict] = {}
         self.lab: OrderedDict[str, dict] = OrderedDict()
+        self.probes: OrderedDict[str, dict] = OrderedDict()
+        # Missions given to robots and what became of them, from observed messages only (by plan_id).
+        self.mission_history: OrderedDict[str, dict] = OrderedDict()
+        self.probing = False
+        self.probe_period_s = 1.0
+        self._probe_at = 0.0
+        self._monitor_at = 0.0
+        self.throughput: deque[dict] = deque(maxlen=SERIES)
         self.started_at = time.monotonic()
         if warning:
             self._event("SETTINGS_INVALID", "warning", warning)
@@ -139,7 +155,7 @@ class Core:
             raise Refused("this needs the MQTT transport; switch it on in Settings")
         return self.network
 
-    def lab_request(self, source: str, to: str, kind: str, text: str = "") -> dict:
+    def lab_request(self, source: str, to: str, kind: str, text: str = "", *, probe: bool = False) -> dict:
         """Communication Lab: one real request over the broker, answered by the other side."""
         with self._lock:
             self._need_network()
@@ -151,7 +167,14 @@ class Core:
                 raise Refused("the ground station has no position or battery")
             entry = {"request_id": str(uuid.uuid4()), "from": source, "to": to, "kind": kind,
                      "outcome": "pending", "rtt_ms": None, "detail": "", "sent_at": utc_now(),
-                     "_since": time.perf_counter()}
+                     "_since": time.perf_counter(), "trace": [], "stopped_at": None}
+            self._trace(entry, "created", f"{source} → {to}, {kind}")
+            # Registered before the request leaves: on loopback the answer can come back within
+            # milliseconds, while this call is still reading the sender's traffic.
+            store, limit = (self.probes, 3 * SERIES * len(PROBE_LINKS)) if probe else (self.lab, 100)
+            store[entry["request_id"]] = entry
+            while len(store) > limit:
+                store.popitem(last=False)
             payload = {"request_id": entry["request_id"], "to": to, "kind": kind}
             if text:
                 payload["text"] = text[:200]
@@ -160,41 +183,99 @@ class Core:
                 message = self._builder.build("sim.lab.request", payload)
                 route = topic(self._builder.mission_id, to, "sim.lab.request")
                 raw = json.dumps(message).encode()
-                if not runtime.transport.publish(route, raw):
-                    entry.update(outcome="not_sent", detail="the GS client is not connected")
+                if runtime.transport.publish(route, raw):
+                    self._trace(entry, "published", "handed to the GS client (QoS 1)")
+                else:
+                    entry.update(outcome="not_sent", detail="the GS client is not connected", stopped_at="sender")
+                    self._trace(entry, "not_sent", entry["detail"])
                 self._log_message("out", "GS", to, route, message, [], len(raw))
             else:
                 runtime = self.supervisor[source]
-                if not runtime.running:
-                    raise Refused(f"{source} process is not running")
                 try:
-                    answer = self._guard(runtime, lambda: runtime.request(
-                        "lab", request_id=entry["request_id"], to=to, kind=kind, text=text))
-                except ValueError as error:
-                    raise Refused(str(error)) from error
-                if not answer:
-                    raise Refused(runtime.error or f"{source} process failed")
+                    if not runtime.running:
+                        raise Refused(f"{source} process is not running")
+                    try:
+                        answer = self._guard(runtime, lambda: runtime.request(
+                            "lab", request_id=entry["request_id"], to=to, kind=kind, text=text))
+                    except ValueError as error:
+                        raise Refused(str(error)) from error
+                    if not answer:
+                        raise Refused(runtime.error or f"{source} process failed")
+                except Refused:
+                    store.pop(entry["request_id"], None)  # never sent, so never listed
+                    raise
+                if answer.get("sent") is False:
+                    entry.update(outcome="not_sent", detail=f"{source} is not connected to the broker",
+                                 stopped_at="sender")
+                    self._trace(entry, "not_sent", entry["detail"])
+                else:
+                    self._trace(entry, "published", f"handed to {source}'s own client (QoS 1)")
                 self._receive_from(runtime, answer["transport"]["sent"])
-            self.lab[entry["request_id"]] = entry
-            while len(self.lab) > 100:
-                self.lab.popitem(last=False)
             return self._lab_view(entry)
 
     def _lab_view(self, entry: dict) -> dict:
         return {k: v for k, v in entry.items() if not k.startswith("_")}
 
+    def _lab_entry(self, request_id: str) -> dict | None:
+        return self.lab.get(request_id) or self.probes.get(request_id)
+
     def _lab_finished(self, request_id: str, outcome: str, rtt_ms: float | None, detail: str) -> None:
-        entry = self.lab.get(request_id)
+        entry = self._lab_entry(request_id)
         if entry and entry["outcome"] == "pending":
             entry.update(outcome=outcome, rtt_ms=rtt_ms, detail=detail)
+            if outcome == "timeout":
+                entry["stopped_at"] = self._where_stopped(entry)
+            self._trace(entry, "completed" if outcome == "answered" else outcome, detail)
+
+    @staticmethod
+    def _trace(entry: dict, stage: str, detail: str = "") -> None:
+        """One step of a Lab request, only from evidence Core has. Times are Core's clock since creation."""
+        entry["trace"].append({"stage": stage, "ms": round((time.perf_counter() - entry["_since"]) * 1000, 1),
+                               "detail": detail[:200]})
+        # Messages from two robots may reach Core in either order; list steps in protocol order and
+        # keep the time each was observed.
+        entry["trace"].sort(key=lambda step: TRACE_ORDER.get(step["stage"], 9))
+
+    @staticmethod
+    def _where_stopped(entry: dict) -> str:
+        seen = {step["stage"] for step in entry["trace"]}
+        if "response_received" in seen:
+            return "result"  # the sender had its answer; only its report to GS is missing
+        if "destination_answered" in seen or "destination_refused" in seen:
+            return "response"  # the answer was on the broker but the sender never confirmed it
+        if "seen_on_broker" in seen or entry["from"] == "GS":
+            return "destination"  # the request was out; no answer was seen
+        return "request"  # not even the request was seen on the broker
+
+    def _trace_message(self, direction: str, source: str, message: dict, errors: list[str]) -> None:
+        payload = message.get("payload") if isinstance(message.get("payload"), dict) else {}
+        request_id, kind = payload.get("request_id"), message.get("type")
+        if not isinstance(request_id, str) or not str(kind).startswith("sim.lab."):
+            return
+        entry = self._lab_entry(request_id)
+        if not entry:
+            return
+        if errors:
+            self._trace(entry, "validation_error", f"{kind} from {source}: {errors[0]}")
+        elif kind == "sim.lab.request" and direction == "peer":
+            self._trace(entry, "seen_on_broker", "the request passed the broker (seen by Core's own subscription)")
+        elif kind == "sim.lab.response":
+            if payload.get("ok"):
+                self._trace(entry, "destination_answered", f"{source} received the request and answered")
+            else:
+                self._trace(entry, "destination_refused", f"{source}: {payload.get('reason') or 'refused'}")
+            if payload.get("to") == "GS":
+                self._trace(entry, "response_received", "GS received the answer")
+        elif kind == "sim.lab.result" and payload.get("outcome") == "answered":
+            self._trace(entry, "response_received", f"{source} received the answer, {payload.get('rtt_ms')} ms")
 
     def _expire_lab(self) -> None:
         now = time.perf_counter()
-        for entry in self.lab.values():
+        for entry in [*self.lab.values(), *self.probes.values()]:
             # Robots time out their own requests and report it; this is the backstop.
             limit = LAB_TIMEOUT_S if entry["from"] == "GS" else LAB_TIMEOUT_S * 2
             if entry["outcome"] == "pending" and now - entry["_since"] > limit:
-                entry.update(outcome="timeout", detail=f"no answer within {limit:.0f} s")
+                self._lab_finished(entry["request_id"], "timeout", None, f"no answer within {limit:.0f} s")
 
     def _answer_lab(self, runtime: RobotRuntime, request: dict) -> None:
         """A robot asked the ground station something."""
@@ -235,6 +316,7 @@ class Core:
             if not answer["sent"]:
                 raise Refused(answer["detail"])
             self.experiment["interventions"] += 1
+            self._open_history({"plan_id": plan_id, "waypoints": waypoints}, "R02", "R01", answer["command_id"])
             return {"plan_id": plan_id, "command_id": answer["command_id"]}
 
     def broker_control(self, action: str) -> dict:
@@ -249,6 +331,81 @@ class Core:
                     raise Refused(link.broker.detail)
                 self._event("BROKER_STARTED", "info", f"ATHAR broker started, pid {link.broker.pid}")
             return link.broker.info()
+
+    # ======================== network monitoring and faults (ATH-103) ==========
+    def set_probing(self, enabled: bool, period_s: float = 1.0) -> None:
+        with self._lock:
+            if enabled:
+                self._need_network()
+            self.probing, self.probe_period_s = enabled, period_s
+            self._event("PROBING", "info", f"link probes {'every %g s' % period_s if enabled else 'stopped'}")
+
+    def monitor_tick(self, now: float) -> None:
+        """Once a second: throughput sample; and, if probing is on, one ping per link."""
+        if not self.network:
+            return
+        if now - self._monitor_at >= MONITOR_PERIOD_S:
+            self._monitor_at = now
+            self.throughput.append({"t": now, "ts": utc_now(), **{
+                robot_id: {"messages": e.status().received, "bytes": e.bytes_received}
+                for robot_id, e in self.network.endpoints.items()}})
+        if self.probing and now - self._probe_at >= self.probe_period_s:
+            self._probe_at = now
+            for source, to in PROBE_LINKS:
+                try:
+                    self.lab_request(source, to, "ping", probe=True)
+                except Refused:
+                    pass  # a powered-off sender cannot probe; its link shows no new samples
+
+    def set_faults(self, robot_id: str, values: dict) -> dict:
+        """Application-level faults inside one robot's MQTT client. See communication/faults.py."""
+        with self._lock:
+            self._need_network()
+            runtime = self.supervisor[robot_id]
+            if not runtime.running:
+                raise Refused(f"{robot_id} process is not running")
+            try:
+                answer = self._guard(runtime, lambda: runtime.request("faults", values=values))
+            except (ValueError, TypeError) as error:
+                raise Refused(str(error)) from error
+            if not answer:
+                raise Refused(runtime.error or "robot process failed")
+            faults = answer["faults"]
+            self.experiment["interventions"] += 1
+            described = ", ".join(f"{k} {v:g}" for k, v in values.items() if k != "link_down" and v)
+            self._event("FAULTS_SET", "warning" if faults["active"] else "info",
+                        f"{robot_id}: " + ("link cut" if values.get("link_down") else described or "all faults cleared"))
+            return faults
+
+    def _monitor_view(self) -> dict:
+        links = []
+        for source, to in PROBE_LINKS:
+            entries = [e for e in self.probes.values() if e["from"] == source and e["to"] == to][-SERIES:]
+            done = [e for e in entries if e["outcome"] != "pending"]
+            rtts = [e["rtt_ms"] for e in done if e["rtt_ms"] is not None]
+            ordered = sorted(rtts)
+            jitter = (sum(abs(a - b) for a, b in zip(rtts, rtts[1:])) / (len(rtts) - 1)) if len(rtts) > 1 else None
+            links.append({
+                "link": f"{source}→{to}", "probes": len(done), "answered": len(rtts),
+                "unanswered": len(done) - len(rtts),
+                "unanswered_pct": round(100 * (len(done) - len(rtts)) / len(done), 1) if done else None,
+                "last_ms": rtts[-1] if rtts else None, "min_ms": ordered[0] if ordered else None,
+                "avg_ms": round(sum(rtts) / len(rtts), 3) if rtts else None,
+                "p95_ms": ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))] if ordered else None,
+                "max_ms": ordered[-1] if ordered else None,
+                "jitter_ms": round(jitter, 3) if jitter is not None else None,
+                "series": [[e["sent_at"], e["rtt_ms"]] for e in done][-120:],
+            })
+        rates = []
+        samples = list(self.throughput)
+        for a, b in zip(samples, samples[1:]):
+            span = b["t"] - a["t"]
+            rates.append({"ts": b["ts"], **{r: {"messages_per_s": round((b[r]["messages"] - a[r]["messages"]) / span, 2),
+                                                 "bytes_per_s": round((b[r]["bytes"] - a[r]["bytes"]) / span, 1)}
+                                             for r in ROBOTS}})
+        return {"probing": self.probing, "period_s": self.probe_period_s, "links": links,
+                "throughput": rates[-120:],
+                "faults": {r: self.supervisor[r].info.get("faults") for r in ROBOTS}}
 
     def network_view(self) -> dict:
         link = self.network
@@ -285,8 +442,10 @@ class Core:
             **(link.info() if link else {"broker": self.broker_failure, "gs_client": None, "sys": {}}),
             "clients": clients, "lab": lab[-40:], "lab_summary": list(summary.values()),
             "assignment": r01.get("assignment"),
+            "history": list(reversed(self.mission_history.values())),
             "peers": {r: self.supervisor[r].info.get("peers", []) for r in ROBOTS},
             "late_commands": {r: self.supervisor[r].info.get("late_commands", 0) for r in ROBOTS},
+            "monitor": self._monitor_view(),
         }
 
     def _run_engine(self) -> None:
@@ -301,6 +460,7 @@ class Core:
                     self._receive()
                     self._expire_commands()
                     self._expire_lab()
+                    self.monitor_tick(now)
                     if self.run_state == "running":
                         self._budget += elapsed * self.speed / self.config.dt_s
                         ticks = min(int(self._budget), MAX_TICKS_PER_BATCH)
@@ -463,6 +623,10 @@ class Core:
         if self.recorder.active:
             self.recorder.stop("experiment ended")
         self._close_commands("cancelled", "superseded", "experiment reset")
+        for record in self.mission_history.values():
+            if record["status"] in OPEN_MISSION:
+                record.update(status="unknown", finished_at=utc_now(),
+                              reason="experiment reset before the robot reported an end")
         self.run_state, self.tick, self._budget = "ready", 0, 0.0
         self._script = sorted(self.config.script, key=lambda s: s.at_s)
         now = datetime.now(timezone.utc)
@@ -520,6 +684,8 @@ class Core:
             if not sent:
                 why = "not connected to the broker" if self.network else "command queue is full"
                 return self._set_status(command, "failed", "execution_error", why)
+            if name == "MISSION_START":
+                self._open_history(params, robot_id, "GS", command["id"])
             return dict(command)
 
     def stop_all(self) -> list[dict]:
@@ -605,7 +771,13 @@ class Core:
             self._receive_from(runtime, runtime.info["transport"]["sent"])
 
     def _receive_from(self, runtime: RobotRuntime, expected: int = 0) -> None:
-        """Read what is waiting; with `expected`, also wait for messages known to be on the way."""
+        """Read what is waiting; with `expected`, also wait for messages known to be on the way.
+
+        Only over local IPC, where nothing is lost. Over MQTT a message counted as sent may be lost
+        (QoS 0, injected faults) or delayed, so the count would never be reached and every call would
+        stall for the whole deadline; the network pump delivers late messages anyway."""
+        if self.transport_name == "mqtt":
+            expected = 0
         deadline = time.monotonic() + 1.0
         while True:
             behind = runtime.transport.status().received < expected
@@ -659,7 +831,8 @@ class Core:
         record = self.records[robot_id]
         if not record.ingest(message):
             return
-        self._log_message("in", robot_id, "GS", route, message, [], len(raw))
+        to = message["payload"].get("to") if message["type"] == "sim.lab.response" else "GS"
+        self._log_message("in" if to == "GS" else "peer", robot_id, to, route, message, [], len(raw))
         self._record("messages", message)
         payload = message["payload"]
         if message["type"] == "telemetry.pose":
@@ -672,7 +845,7 @@ class Core:
                 self._set_status(command, payload["status"], payload["reason"], payload.get("detail", ""),
                             by=robot_id)
         elif message["type"] == "sim.lab.response" and payload["to"] == "GS":
-            if (entry := self.lab.get(payload["request_id"])) and entry["outcome"] == "pending":
+            if (entry := self._lab_entry(payload["request_id"])) and entry["outcome"] == "pending":
                 rtt = round((time.perf_counter() - entry["_since"]) * 1000, 3)
                 self._lab_finished(payload["request_id"], "answered" if payload["ok"] else "refused",
                                    rtt, payload["reason"] or "")
@@ -680,6 +853,47 @@ class Core:
         elif message["type"] == "sim.lab.result":
             self._lab_finished(payload["request_id"], payload["outcome"], payload["rtt_ms"],
                                payload.get("detail", ""))
+        self._follow_history(robot_id, message["type"], payload)
+
+    # ---- mission history ---------------------------------------------------
+    def _open_history(self, params: dict, robot: str, coordinator: str, command_id: str) -> None:
+        waypoints = params.get("waypoints", [])
+        self.mission_history[params["plan_id"]] = {
+            "plan_id": params["plan_id"], "assignment_id": command_id, "coordinator": coordinator,
+            "robot": robot, "waypoints": len(waypoints), "waypoint_ids": [w["waypoint_id"] for w in waypoints],
+            "status": "submitted", "ack": None, "reason": "", "created_at": utc_now(), "accepted_at": None,
+            "finished_at": None, "active_waypoint": None, "reached": 0, "remaining": len(waypoints),
+            "coordinator_informed": None,
+        }
+        while len(self.mission_history) > 50:
+            self.mission_history.popitem(last=False)
+
+    def _follow_history(self, robot_id: str, kind: str, payload: dict) -> None:
+        if kind in ("command.ack", "sim.command.ack"):
+            record = next((r for r in self.mission_history.values() if r["assignment_id"] == payload["command_id"]
+                           and r["robot"] == robot_id), None)
+            if record and record["ack"] is None and payload["status"] in ("completed", "rejected", "failed"):
+                accepted = payload["status"] == "completed"
+                record.update(ack="accepted" if accepted else "rejected")
+                if accepted:
+                    record.update(accepted_at=utc_now(), status="accepted" if record["status"] == "submitted" else record["status"])
+                else:
+                    record.update(status="rejected", finished_at=utc_now(),
+                                  reason=f"{payload['reason']}: {payload.get('detail', '')}".strip(": "))
+        elif kind == "sim.mission" and payload.get("mission"):
+            mission = payload["mission"]
+            record = self.mission_history.get(mission["plan_id"])
+            if record and record["robot"] == robot_id and record["status"] not in ("rejected",):
+                status = MISSION_STATUS.get(mission["state"], record["status"])
+                record.update(status=status, active_waypoint=mission["active_waypoint_id"],
+                              reached=mission["progress"]["reached"], remaining=mission["progress"]["remaining"],
+                              reason=mission.get("reason") or record["reason"])
+                if status not in OPEN_MISSION and not record["finished_at"]:
+                    record["finished_at"] = utc_now()
+        elif kind == "event" and robot_id == "R01" and payload["code"].startswith("SCOUT_"):
+            record = next((r for r in reversed(self.mission_history.values()) if r["coordinator"] == "R01"), None)
+            if record and payload["code"] != "SCOUT_ASSIGNED":
+                record["coordinator_informed"] = {"code": payload["code"], "at": utc_now()}
 
     def _log_message(self, direction: str, source: str, destination: str, route: str,
                      message: object, errors: list[str], size: int) -> None:
@@ -693,6 +907,8 @@ class Core:
             "errors": errors, "transport": self.transport_name, "routing_key": route, "size_bytes": size,
             "command_id": payload.get("command_id"), "message": message,
         })
+        if isinstance(message, dict):
+            self._trace_message(direction, source, message, errors)
 
     # ======================== failures and events ===========================
     def _guard(self, runtime: RobotRuntime, action):

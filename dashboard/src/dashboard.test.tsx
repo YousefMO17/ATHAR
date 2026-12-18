@@ -10,8 +10,9 @@ import { align } from "./components/Chart";
 import { problems } from "./format";
 import { changes } from "./pages/Telemetry";
 import { FUTURE } from "./pages/FutureModule";
+import { linkHealth } from "./pages/Communication";
 import { applyUpdate, notify, setDisconnected } from "./store";
-import type { MissionReport, Robot, RobotId, Sample, State } from "./types";
+import type { LinkStats, MissionReport, Robot, RobotId, Sample, State } from "./types";
 
 const robot = (id: RobotId, change: Partial<Robot> = {}): Robot => ({
   id, name: id === "R01" ? "Jaafar" : "Sfaroot", role: "rover", source: "simulated",
@@ -42,7 +43,8 @@ function network(change: Partial<State["network"]> = {}): State["network"] {
     clients: (["GS", "R01", "R02"] as const).map((identity) => ({
       identity, client_id: `athar-${identity.toLowerCase()}`, username: `athar-${identity.toLowerCase()}`,
       connected: true, presence: true, presence_reason: "connected", presence_at: null })),
-    lab: [], lab_summary: [], assignment: null, peers: { R01: ["R02"], R02: ["R01"] }, late_commands: { R01: 0, R02: 0 },
+    lab: [], lab_summary: [], assignment: null, history: [], peers: { R01: ["R02"], R02: ["R01"] }, late_commands: { R01: 0, R02: 0 },
+    monitor: { probing: false, period_s: 1, links: [], throughput: [], faults: { R01: null, R02: null } },
     ...change,
   };
 }
@@ -61,7 +63,8 @@ beforeEach(() => {
   Element.prototype.setPointerCapture = () => {}; // jsdom only accepts real pointers
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
-    requests.push({ method: init.method!, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    // the periodic version check is not an operator request
+    if (path !== "/api/health") requests.push({ method: init.method!, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
     const [status, body] = answer(path);
     return new Response(JSON.stringify(body), { status });
   });
@@ -241,12 +244,38 @@ test("a running mission is shown from the robot's report and edits need an expli
     params: { plan_id: "p-1", waypoint_id: "J2" } }));
 });
 
+test("the Communication Lab still draws when Core is older and sends no trace or history", async () => {
+  answer = (path) => path === "/api/health" ? [200, { app: "athar" }] : [200, {}];
+  const old = network({ lab: [{ request_id: "a", from: "R01", to: "R02", kind: "ping", outcome: "timeout", rtt_ms: null,
+    detail: "no answer", sent_at: "2026-01-01T00:00:00Z" } as never] });
+  delete (old as Partial<State["network"]>).history;
+  show("comm-lab", undefined, { network: old });
+  expect(screen.queryByTestId("page-error")).toBeNull();
+  expect(screen.getByText("Mission history")).toBeTruthy();
+  fireEvent.click(screen.getAllByText("ping")[0]);
+  // a Core without a code fingerprint predates it, so the operator is told to restart
+  expect(await screen.findByTestId("stale-code")).toBeTruthy();
+});
+
+test("a page that fails to draw shows why and leaves STOP ALL usable", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const broken = network();
+  (broken as { lab: unknown }).lab = [null];
+  show("comm-lab", undefined, { network: broken });
+  expect(screen.getByTestId("page-error").textContent).toContain("Stop-ATHAR.bat");
+  expect(screen.getByRole("button", { name: "STOP ALL" })).toBeTruthy();
+  vi.restoreAllMocks();
+});
+
 test("the Communication Lab sends a real request and shows only measured times", async () => {
   answer = () => [200, { request_id: "q", outcome: "pending" }];
   show("comm-lab", undefined, { network: network({
     lab: [
-      { request_id: "a", from: "R01", to: "R02", kind: "ping", outcome: "answered", rtt_ms: 12.34, detail: "", sent_at: "2026-01-01T00:00:00Z" },
-      { request_id: "b", from: "GS", to: "R02", kind: "ping", outcome: "timeout", rtt_ms: null, detail: "no answer within 3 s", sent_at: "2026-01-01T00:00:01Z" },
+      { request_id: "a", from: "R01", to: "R02", kind: "ping", outcome: "answered", rtt_ms: 12.34, detail: "", sent_at: "2026-01-01T00:00:00Z", stopped_at: null,
+        trace: [{ stage: "created", ms: 0, detail: "" }, { stage: "published", ms: 1, detail: "" }, { stage: "seen_on_broker", ms: 3, detail: "" },
+                { stage: "destination_answered", ms: 9, detail: "" }, { stage: "response_received", ms: 13, detail: "" }, { stage: "completed", ms: 14, detail: "" }] },
+      { request_id: "b", from: "GS", to: "R02", kind: "ping", outcome: "timeout", rtt_ms: null, detail: "no answer within 3 s", sent_at: "2026-01-01T00:00:01Z", stopped_at: "destination",
+        trace: [{ stage: "created", ms: 0, detail: "" }, { stage: "published", ms: 1, detail: "" }, { stage: "timeout", ms: 3000, detail: "" }] },
     ],
     lab_summary: [{ pair: "R01→R02", sent: 1, answered: 1, timeout: 0, last_ms: 12.34, min_ms: 12.34, avg_ms: 12.34, max_ms: 12.34 }],
   }) });
@@ -254,8 +283,65 @@ test("the Communication Lab sends a real request and shows only measured times",
   expect(rows.map((r) => r.dataset.outcome)).toEqual(["timeout", "answered"]);
   expect(within(rows[0]).getByText("—")).toBeTruthy();  // no answer, no invented time
   expect(within(rows[1]).getByText("12.3 ms")).toBeTruthy();
+  // The latest request's trace is open: the timeout says where it stopped, and nothing unseen is claimed.
+  const trace = screen.getByTestId("lab-trace");
+  expect(within(trace).queryByText("Destination received it and answered")).toBeNull();
+  expect(within(rows[0]).getByText(/stopped: the request was out/)).toBeTruthy();
+  expect(screen.getByTestId("leg-answer-out").getAttribute("data-seen")).toBe("false");
+  fireEvent.click(rows[1]);
+  expect(within(screen.getByTestId("lab-trace")).getByText("Sender received the answer")).toBeTruthy();
+  expect(screen.getByTestId("leg-answer-in").getAttribute("data-seen")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(requests.at(-1)).toMatchObject({ path: "/api/network/lab", body: { source: "R01", to: "R02", kind: "ping" } }));
+});
+
+test("map-based assignment is the default; clicks become ordered waypoints sent through Jaafar", async () => {
+  answer = () => [200, { plan_id: "p", command_id: "c" }];
+  show("comm-lab");
+  expect(screen.getByRole("radio", { name: "Map-based" }).getAttribute("aria-checked")).toBe("true");
+  const svg = screen.getAllByRole("img", { name: /Simulated coordinate view/ }).at(-1)!;
+  const box = svg.closest(".map")!;
+  box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 480, right: 800, bottom: 480, x: 0, y: 0, toJSON: () => ({}) });
+  const click = (x: number, y: number) => {
+    fireEvent.pointerDown(svg, { button: 0, clientX: x, clientY: y });
+    fireEvent.pointerUp(svg, { button: 0, clientX: x, clientY: y });
+  };
+  click(420, 220); click(460, 260);
+  click(5000, 5000); // far outside the area: refused, not added
+  const rows = () => within(screen.getByTestId("assign-draft")).getAllByRole("row").slice(1);
+  expect(rows().map((r) => (r as HTMLTableRowElement).cells[1].textContent)).toEqual(["S1", "S2"]);
+  fireEvent.click(screen.getByRole("button", { name: "Move S2 earlier" }));
+  expect(rows().map((r) => (r as HTMLTableRowElement).cells[1].textContent)).toEqual(["S2", "S1"]);
+  expect(screen.getByTestId("route-estimate").textContent).toMatch(/geometric estimate/);
+  fireEvent.click(screen.getByRole("button", { name: /Assign 2 waypoints through Jaafar/ }));
+  await waitFor(() => expect(requests.at(-1)?.path).toBe("/api/network/assign"));
+  const sent = (requests.at(-1)!.body as { waypoints: { waypoint_id: string }[] }).waypoints;
+  expect(sent.map((w) => w.waypoint_id)).toEqual(["S2", "S1"]);
+});
+
+test("manual waypoint assignment still works and shares the same list", async () => {
+  answer = () => [200, { plan_id: "p", command_id: "c" }];
+  show("comm-lab");
+  fireEvent.click(screen.getByRole("radio", { name: "Manual waypoints" }));
+  fireEvent.change(screen.getByLabelText("Manual waypoints"), { target: { value: "1, -1\n99, 0" } });
+  expect(screen.getByRole("alert").textContent).toMatch(/line 2: outside the operating area/);
+  fireEvent.change(screen.getByLabelText("Manual waypoints"), { target: { value: "1, -1\n2, -2" } });
+  fireEvent.click(screen.getByRole("button", { name: /Assign 2 waypoints through Jaafar/ }));
+  await waitFor(() => expect(requests.at(-1)?.path).toBe("/api/network/assign"));
+  // Exactly what the API accepts: no extra fields, the same model as the map editor.
+  expect(requests.at(-1)!.body).toEqual({ waypoints: [{ waypoint_id: "S1", x_m: 1, y_m: -1 }, { waypoint_id: "S2", x_m: 2, y_m: -2 }] });
+  fireEvent.click(screen.getByRole("radio", { name: "Map-based" }));
+  expect(within(screen.getByTestId("assign-draft")).getAllByRole("row")).toHaveLength(3); // carried over, nothing sent
+});
+
+test("link health needs answered requests, not just connected clients", () => {
+  const now = Date.parse("2026-01-01T00:00:30Z");
+  const base = network();
+  expect(linkHealth(base, "R01", "R02", now).verdict[1]).toBe("Not tested recently");
+  const lab = (outcome: "answered" | "timeout", i: number) => ({ request_id: `x${i}`, from: "R01" as const, to: "R02" as const,
+    kind: "ping" as const, outcome, rtt_ms: outcome === "answered" ? 20 : null, detail: "", sent_at: `2026-01-01T00:00:0${i}Z`, trace: [], stopped_at: null });
+  expect(linkHealth(network({ lab: [0, 1, 2, 3].map((i) => lab("answered", i)) }), "R01", "R02", now).verdict[1]).toBe("Healthy");
+  expect(linkHealth(network({ lab: [0, 1, 2, 3].map((i) => lab("timeout", i)) }), "R01", "R02", now).verdict[1]).toBe("Failing");
 });
 
 test("the Communication Lab is locked and says why when MQTT is not in use", () => {
@@ -271,4 +357,38 @@ test("the broker page lists every client and marks missing statistics as unavail
   for (const id of ["GS", "R01", "R02"]) expect(within(screen.getByTestId(`client-${id}`)).getByText("Connected")).toBeTruthy();
   expect(screen.getByText("2.1.4")).toBeTruthy();
   expect(screen.getAllByText("unavailable").length).toBeGreaterThan(0);
+});
+
+const link = (name: string, change: Partial<LinkStats> = {}): LinkStats => ({
+  link: name, probes: 4, answered: 3, unanswered: 1, unanswered_pct: 25, last_ms: 12, min_ms: 10, avg_ms: 12,
+  p95_ms: 14, max_ms: 14, jitter_ms: 2,
+  series: [["2026-01-01T00:00:00Z", 10], ["2026-01-01T00:00:01Z", null], ["2026-01-01T00:00:02Z", 12], ["2026-01-01T00:00:03Z", 14]],
+  ...change,
+});
+
+test("network monitoring shows measured statistics and breaks the line at unanswered probes", () => {
+  show("network", undefined, { network: network({ monitor: {
+    probing: true, period_s: 1, throughput: [],
+    links: [link("GS→R01"), link("GS→R02", { probes: 0, answered: 0, unanswered: 0, unanswered_pct: null, last_ms: null,
+      min_ms: null, avg_ms: null, p95_ms: null, max_ms: null, jitter_ms: null, series: [] }), link("R01→R02")],
+    faults: { R01: null, R02: null } } }) });
+  const row = screen.getByTestId("link-GS→R01");
+  expect(within(row).getByText("1 (25.0 %)")).toBeTruthy();
+  expect(within(screen.getByTestId("link-GS→R02")).getAllByText("—").length).toBeGreaterThan(5);
+  const path = document.querySelector(".rtt-chart path")!.getAttribute("d")!;
+  expect(path.match(/M/g)!.length).toBe(2);  // the unanswered probe splits the line in two
+});
+
+test("fault testing applies values to one robot and needs two clicks to cut a link", async () => {
+  answer = () => [200, {}];
+  show("faults");
+  const form = screen.getByTestId("faults-R02");
+  fireEvent.change(within(form).getByLabelText(/Added delay/), { target: { value: "150" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Apply" }));
+  await waitFor(() => expect(requests.at(-1)).toMatchObject({ method: "PUT", path: "/api/network/faults/R02", body: { delay_ms: 150 } }));
+  const count = requests.length;
+  fireEvent.click(within(form).getByRole("button", { name: "Cut link" }));
+  expect(requests.length).toBe(count);
+  fireEvent.click(within(form).getByRole("button", { name: /Confirm: R02 leaves the broker/ }));
+  await waitFor(() => expect(requests.at(-1)?.body).toMatchObject({ link_down: true }));
 });

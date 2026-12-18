@@ -3,6 +3,7 @@ import { MissionMap } from "../components/MissionMap";
 import { RobotCard } from "../components/RobotCard";
 import { SimControls } from "../components/SimControls";
 import { CommandList, EventList, Panel } from "../components/ui";
+import { linkStates } from "../format";
 
 export function Overview({ state, samples, connected }: PageProps) {
   return (
@@ -20,7 +21,7 @@ export function Overview({ state, samples, connected }: PageProps) {
         {state.robots.map((robot) => <RobotCard key={robot.id} robot={robot} />)}
       </div>
       <Panel title="Positions" className="mini-map">
-        <MissionMap robots={state.robots} samples={samples} area={state.simulation.area} />
+        <MissionMap robots={state.robots} samples={samples} area={state.simulation.area} links={linkStates(state)} compact />
       </Panel>
       <Panel title="Recent events"><EventList events={state.events} limit={8} /></Panel>
       <Panel title="Recent commands"><CommandList commands={state.commands} limit={6} /></Panel>

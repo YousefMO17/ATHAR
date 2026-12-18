@@ -40,6 +40,15 @@ def test_health_reports_both_runtimes(client):
     assert health["runtimes"] == {"R01": "running", "R02": "running"}
 
 
+def test_health_tells_whether_the_running_code_is_older_than_the_files(client, monkeypatch):
+    code = client.get("/api/health").json()["code"]
+    assert code["running"] == code["on_disk"] and not code["stale"]
+    import backend.app
+    monkeypatch.setattr(backend.app, "code_fingerprint", lambda *_: "changed")
+    code = client.get("/api/health").json()["code"]
+    assert code["stale"] and code["running"] != "changed"
+
+
 def test_live_updates_show_a_real_move(client):
     client.post("/api/simulation/run")
     sent = command(client, "R02", "GO_TO", x_m=-3, y_m=-1.5).json()

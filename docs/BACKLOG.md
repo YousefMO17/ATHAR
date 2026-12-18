@@ -16,7 +16,7 @@ Order below is a recommendation, never permission to start. The owner may reorde
 |---|---|---|---|
 | ATH-101 | Interactive simulator and command center. Also covers the old ATH-102 and the dashboard | Contracts v1.0 | Done |
 | ATH-105 | Multi-waypoint missions, ordered, robot-side | ATH-101 | In review |
-| ATH-103 | Network monitoring and network fault lab (assigned 2026-12-15) | ATH-201 | Seeded faults, measured effects, safe recovery |
+| ATH-103 | Network monitoring and network fault lab (assigned 2026-12-15; in review) | ATH-201 | Seeded faults, measured effects, safe recovery |
 | ATH-104 | Unattended scenario report with pass or fail | ATH-101 | Runs unattended, returns pass or fail |
 | ATH-201 | Robot-to-robot networking: broker, credentials, access rules; Communication Lab (assigned 2026-12-15; in review) | ATH-101, O-14 (resolved) | MVP-10 |
 | ATH-202 | Command handling and safety checks | ATH-201 | MVP-03, MVP-04 |
