@@ -37,7 +37,7 @@ export function Mission({ state, samples, connected }: PageProps) {
             </span>
           )}
         </header>
-        <MissionMap robots={state.robots} samples={samples} area={sim.area} selected={selected} sortie={state.sortie}
+        <MissionMap environment={state.environment} robots={state.robots} samples={samples} area={sim.area} selected={selected} sortie={state.sortie}
           draft={mode === "goto" ? draft : null} onSelect={choose} links={linkStates(state)}
           plan={mode === "mission"
             ? (liveEdit ? (plan.edit ? { robot: selected, kind: "edit", points: plan.edit } : null)

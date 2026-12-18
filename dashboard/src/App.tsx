@@ -11,6 +11,7 @@ import { Diagnostics } from "./pages/Diagnostics";
 import { Faults } from "./pages/Faults";
 import { Network } from "./pages/Network";
 import { Lab } from "./pages/Lab";
+import { Maps } from "./pages/Maps";
 import { Messages } from "./pages/Messages";
 import { Mission } from "./pages/Mission";
 import { FUTURE, FutureModule } from "./pages/FutureModule";
@@ -26,6 +27,7 @@ const PAGES: { id: string; title: string; render: (props: PageProps) => ReactNod
   { id: "overview", title: "Overview", render: (p) => <Overview {...p} /> },
   { id: "mission", title: "Mission Control", render: (p) => <Mission {...p} /> },
   { id: "scout", title: "Scout Operations", render: (p) => <ScoutOps {...p} /> },
+  { id: "maps", title: "Map Library", render: (p) => <Maps {...p} /> },
   { id: "lab", title: "Simulation Lab", render: (p) => <Lab {...p} /> },
   { id: "telemetry", title: "Telemetry", render: (p) => <Telemetry {...p} /> },
   { id: "comm-lab", title: "Communication Lab", render: (p) => <Communication {...p} /> },

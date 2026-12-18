@@ -131,6 +131,12 @@ Output is `map.update` with contributors and alignment uncertainty.
 therefore depends on pose estimated on the robot before transmission. This must be tested, not
 assumed, and is a central research question.
 
+### Simulator environments (ATH-501)
+The simulator's maps (`athar-map-1`), the Map Library API and the `environment` and `robots[].nav`
+fields of `/api/state` are described in [NAVIGATION.md](NAVIGATION.md). They are dashboard and
+simulator interfaces, not cross-device contract messages; no schema changed. A future map from the
+robots' ROS 2 stack enters through a map provider (`mapping/provider.py`), not by changing them.
+
 ## 8. Server and dashboard interface
 
 | Interface | Use |

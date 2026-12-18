@@ -182,7 +182,7 @@ function Prepare({ state, samples, report, connected }: PageProps & { report: So
   return (
     <Panel title="Scout mission" note="Click the map to plan. Jaafar keeps the prepared mission and sends it to Sfaroot only after deployment. Routes are straight lines that ignore obstacles.">
       <div className="prepare">
-        <MissionMap robots={state.robots} samples={samples} area={area} sortie={state.sortie} links={linkStates(state)}
+        <MissionMap environment={state.environment} robots={state.robots} samples={samples} area={area} sortie={state.sortie} links={linkStates(state)}
           onPick={blocked ? undefined : add} plan={draft.length ? { robot: "R02", kind: "draft", points: draft } : null} />
         <div className="prepare-side">
           <ol className="plan-list">

@@ -247,7 +247,7 @@ class ScoutRole:
             else:
                 a.hw.set_velocity(-s.hatch_speed_mps, 0.0)  # reverse straight out of the rear hatch
         elif self.phase == "returning":
-            linear, angular, remaining = go_to(pose, self.approach, a.speed, a.config.turn_rate_radps)
+            linear, angular, remaining = a._steer(self.approach, a.speed)  # planned on its own map
             if remaining <= 0.05:
                 a.hw.stop()
                 self.phase = "aligning"

@@ -81,6 +81,7 @@ class RobotAgent:
         self.inbox = None   # Inbox: durable messages this robot stored for a peer (ATH-301)
         self._to_confirm: list[str] = []
         self.confirmer = {"R02": "R01", "R01": "GS"}.get(robot_id)  # who may clear this robot's outbox
+        self.nav = None  # Navigator on this robot's own map (ATH-501); None: free space, straight lines
         self.sync_receiver = None  # SyncReceiver: Jaafar's verified copy of Sfaroot's files (ATH-303)
         self._sync_sent: dict | None = None
         self.self_checked = False
@@ -189,9 +190,11 @@ class RobotAgent:
             return
         params = self.active["params"]
         if self.active["name"] == "GO_TO":
-            linear, angular, remaining = go_to(
-                self.hw.read_pose(), self.target, self.speed, self.config.turn_rate_radps)
-            if remaining <= ARRIVAL_TOLERANCE_M:
+            linear, angular, remaining = self._steer(self.target, self.speed)
+            if self.nav and self.nav.status == "unreachable":
+                self.publish_event("PATH_NOT_FOUND", "warning", f"no path to {self.target} on {self.robot_id}'s map")
+                self._finish_active("failed", "execution_error", "no path to the target on the robot's map")
+            elif remaining <= ARRIVAL_TOLERANCE_M:
                 self._finish_active("completed", None, f"arrived, {remaining:.3f} m from target")
             else:
                 self.hw.set_velocity(linear, angular)
@@ -209,14 +212,25 @@ class RobotAgent:
         if not waypoint:
             self.hw.stop()
             return
-        linear, angular, remaining = go_to(self.hw.read_pose(), (waypoint.x_m, waypoint.y_m),
-                                           waypoint.speed_mps or self.speed, self.config.turn_rate_radps)
-        if remaining <= ARRIVAL_TOLERANCE_M:
+        linear, angular, remaining = self._steer((waypoint.x_m, waypoint.y_m), waypoint.speed_mps or self.speed)
+        if self.nav and self.nav.status == "unreachable":
+            self.hw.stop()
+            self.publish_event("PATH_NOT_FOUND", "warning", f"waypoint {waypoint.waypoint_id} is not reachable")
+            self.mission.fail(self.now, f"no path to waypoint {waypoint.waypoint_id} on the robot's map")
+            self._mission_changed()
+        elif remaining <= ARRIVAL_TOLERANCE_M:
             self.hw.stop()
             mission.reached(self.now)
             self._mission_changed()
         else:
             self.hw.set_velocity(linear, angular)
+
+    def _steer(self, goal: tuple[float, float], speed: float) -> tuple[float, float, float]:
+        """Planned path on the robot's own map when it has one; a straight line in free space otherwise."""
+        pose = self.hw.read_pose()
+        if self.nav:
+            return self.nav.steer(pose, goal, speed, self.config.turn_rate_radps)
+        return go_to(pose, goal, speed, self.config.turn_rate_radps)
 
     def report(self, now: float) -> None:
         """Publish whatever is due after the body has moved."""

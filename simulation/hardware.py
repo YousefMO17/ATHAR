@@ -9,9 +9,12 @@ from simulation.config import Overrides, SimConfig
 class SimulatedHardware(RobotHardware):
     source = "simulated"
 
-    def __init__(self, config: SimConfig, robot_id: str):
+    def __init__(self, config: SimConfig, robot_id: str, world=None):
         setup = config.robots[robot_id]
         self._config = config
+        self.world = world  # simulation.world.World: ground truth for collision and sensing only
+        self.radius = config.radius(robot_id)
+        self.carried = False  # a docked scout rides inside Jaafar and cannot hit anything
         self._random = random.Random(f"{config.seed}:{robot_id}")
         self.x, self.y = setup.x_m, setup.y_m
         self.yaw = wrap_angle(math.radians(setup.heading_deg))
@@ -34,6 +37,12 @@ class SimulatedHardware(RobotHardware):
         nx, ny = self.x + self._v * dt * math.cos(mid), self.y + self._v * dt * math.sin(mid)
         if self._v and not self._config.contains(nx, ny):
             self._blocked = "operating area limit"
+            self._v = self._w = 0.0
+            nx, ny = self.x, self.y
+        elif self._v and self.world and not self.carried and not self.world.fits(nx, ny, self.radius) \
+                and self.world.clearance_at(nx, ny) < self.world.clearance_at(self.x, self.y) + 1e-9:
+            # moving deeper into a wall or obstacle; moving away from one is always allowed
+            self._blocked = "collision: a wall or obstacle is in the way"
             self._v = self._w = 0.0
             nx, ny = self.x, self.y
         moved, turned = abs(self._v) * dt, abs(self._w) * dt

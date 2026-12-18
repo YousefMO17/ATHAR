@@ -19,6 +19,8 @@ export interface Robot {
   power: "on" | "off" | "unknown";
   /** Powered off on purpose: Sfaroot docked in Jaafar's bay (Operational Rescue). Not a fault. */
   expected_off?: boolean;
+  /** The robot's own navigation state (ATH-501), read over the simulator's control pipe. */
+  nav?: NavView | null;
   data: "fresh" | "stale" | "off" | "unavailable";
   session_id: string | null;
   last_message_age_s: number | null;
@@ -116,6 +118,33 @@ export interface State {
   /** "operational_rescue": Sfaroot is carried by Jaafar and deployed through it (ATH-401). */
   profile?: "engineering_lab" | "operational_rescue";
   sortie?: SortieView | null;
+  /** The inserted indoor map, if any (ATH-501). */
+  environment?: EnvironmentView | null;
+}
+
+export interface Dimension { value: number | null; basis: "measured" | "estimated" | "assumed" | "unknown";
+  uncertainty_m: number | null; source: string }
+export interface NavView { knowledge: "known" | "unknown"; status: string; goal: [number, number] | null;
+  path: [number, number][]; replans: number; footprint_m: number; map_version: number }
+export interface EnvironmentView {
+  map_id: string; name: string; knowledge: "known" | "unknown"; revision: number; width_m: number; height_m: number;
+  scale: { basis: string; meters_per_unit: number; note: string }; source: MapSource; safety_margin_m: number;
+  footprints_m: Record<RobotId, number>;
+}
+export interface MapSource { dataset: string; source_id: string | null; license: string; attribution: string; url: string | null }
+export interface MapGeometry {
+  id: string; name: string; bounds: [number, number, number, number];
+  walls: { id: string; a: [number, number]; b: [number, number]; thickness: Dimension; height: Dimension }[];
+  openings: { id: string; kind: string; a: [number, number]; b: [number, number]; width: Dimension }[];
+  rooms: { id: string; name: string; category: string; polygon: [number, number][] }[];
+  obstacles: { id: string; kind: string; polygon: [number, number][]; height: Dimension }[];
+}
+export interface MapEntry {
+  id: string; name: string; provider: string; source: MapSource; scale: EnvironmentView["scale"]; revision: number;
+  width_m: number; height_m: number; rooms: { name: string; category: string; area_m2: number }[]; openings: number;
+  ready: boolean; problems: string[]; preview_svg: string;
+  stats: { reachable_jaafar_m2: number; reachable_sfaroot_m2: number; sfaroot_only_m2: number; free_m2: number;
+           narrowest_opening_m: number | null };
 }
 
 export type SortieState = "DOCKED_OFF" | "WAKING" | "PREPARING" | "DEPLOYING" | "COOPERATING" | "RENDEZVOUS"

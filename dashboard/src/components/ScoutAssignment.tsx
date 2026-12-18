@@ -89,7 +89,7 @@ export function ScoutAssignment(props: {
       </div>
       <div className="assign-grid">
         <div className="assign-map">
-          <MissionMap robots={state.robots} samples={props.samples} area={area} selected="R02" links={props.links}
+          <MissionMap environment={state.environment} robots={state.robots} samples={props.samples} area={area} selected="R02" links={props.links}
             plan={{ robot: "R02", kind: "draft", points }} selectedWaypoint={chosen} onSelectWaypoint={setChosen}
             onPick={mode === "map" ? add : undefined} />
         </div>
