@@ -92,7 +92,10 @@ ESP32. That too is TBD.
   reverses straight out at `hatch_speed_mps` (0.2 m/s).
 - Return: straight line to the approach point, turn to the bay heading, straight in slowly. It goes
   to **Jaafar's bay pose at the time of the recall**, never to old deployment coordinates.
-- Jaafar holds position for the whole sortie (D-39), so the bay does not move.
+- Jaafar is stationary during deployment and from the recall to the end of docking (D-61, which
+  supersedes D-39). While Sfaroot explores (COOPERATING) Jaafar may drive. A recall starts only once
+  Jaafar is stationary; an automatic recall waits (`SCOUT_RECALL_WAITING`). The bay therefore
+  does not move between the recall and the end of docking.
 - These are free-space simulator motions, **not** obstacle-aware or collision-free paths.
 
 ## 6. Authority and interlocks
@@ -101,6 +104,9 @@ ESP32. That too is TBD.
   broker ACL, R01 is the only robot that may publish to R02's command topic and the only identity
   besides GS that may publish the sortie topics (GS has read-write on the mission tree, as before).
   Sfaroot cannot command Jaafar.
+- An orderly shutdown (`SCOUT_SHUTDOWN`) is sent only with Sfaroot in the bay, confirmed by the bay
+  sensor, and the lock engaged (D-42 as accepted). Otherwise `SCOUT_SHUTDOWN_REFUSED` is logged and the
+  sortie goes to MECH_FAULT; the scout is never shut down outside a safely recoverable state.
 - Deploy requires PREPARING, Sfaroot READY over MQTT, Jaafar stationary (I-2), the bay sensor and the
   lock confirming Sfaroot in place, and an exit point inside the operating area.
 - Movement commands are never sent to a powered-off scout. Core refuses them before publishing.
