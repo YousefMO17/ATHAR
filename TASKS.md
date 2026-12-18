@@ -29,6 +29,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-402 | Unified dashboard summary and persistent Exploration History with CSV/JSON export | Owner directive 2026-12-18 (spec sections 11-12); `docs/HISTORY.md` | Done: merged in `52ae176` (pull request 18, owner approval 2026-12-18) |
 | ATH-403 | Mission reports: deterministic JSON/CSV/HTML/PDF, English and Arabic RTL, partial reports | Owner directive 2026-12-18 (spec section 15); `docs/REPORTS.md` | Done: merged in `cdfbb6f` (pull request 19, owner approval 2026-12-18) |
 | ATH-406 | Owner decisions recorded (D-27 to D-62); D-61 cooperative sortie for every sortie (Jaafar free while the scout explores; a recall waits for Jaafar to stop); D-42 shutdown only when recoverable; ARCHITECTURE and lifecycle docs aligned | Owner decisions 2026-12-18 | In review |
+| ATH-604 | Model-independent perception interface: model output schema, label maps, adapter, `source` and `model_version` in `sim.semantic` (sim-1.9), simulated vs hardware kept apart | Owner clarification 2026-12-18 (D-62); `docs/PERCEPTION.md` | In review |
 | ATH-404 | 3D view: Mode A extrusion with labelled heights, Mode B interface, WebGL viewer, GLB export | Owner directive 2026-12-18 (spec section 16); `docs/VIEW3D.md` | Done: merged in `73888ce` (pull request 20, owner approval 2026-12-18) |
 
 ## Owner and team inputs
