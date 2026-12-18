@@ -83,10 +83,17 @@ whichever is selected.
 
 ## Local guard (D-54)
 
-Before each forward step, the robot checks a point 0.15 m ahead on its own coarse map. It does not
-drive deeper towards a wall or unseen space closer than its footprint radius. Instead it stops and
-plans again. It was added after a wall contact during testing. It is a software check, not a
-bumper and not a safety function.
+Before each forward step, the robot checks every 5 cm cell up to 0.15 m ahead on its own fine map.
+It refuses to move to where a wall it has seen, or a cell it has not seen, would be closer than its
+footprint radius and no farther than now. Distances are measured from cell centres, like the
+simulator's contact rule.
+
+- After a stop, the robot first gets back onto the start of its new path.
+- If the guard keeps blocking for 20 s, the target is reported blocked, with the reason.
+- Path vertices are followed within 0.08 m, so the robot does not cut corners.
+
+It was revised after a corner contact and a stall at a narrow passage, both found in testing. It is
+a software check, not a bumper and not a safety function.
 
 ## Evaluation (engineer only)
 

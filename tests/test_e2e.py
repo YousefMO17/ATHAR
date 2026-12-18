@@ -584,7 +584,15 @@ def test_local_autonomy_in_an_unknown_environment(page):
     shot(page, "exploration-deployed")
     deadline = time.monotonic() + 300  # the engine may run below 5x on a slow machine
     while (auto := api(page, "/state")["exploration"]["autonomy"])["state"] not in ("COMPLETED", "INCOMPLETE", "ABORTED"):
-        assert time.monotonic() < deadline, (auto, (api(page, "/state")["sortie"] or {}).get("report", {}).get("reason"))
+        if time.monotonic() >= deadline:
+            s = api(page, "/state")
+            scout = next(r for r in s["robots"] if r["id"] == "R02")
+            raise AssertionError({"sim_time_s": s["simulation"]["time_s"], "autonomy": auto["state"],
+                                  "sortie": (s["sortie"] or {}).get("report", {}).get("reason"),
+                                  "scout_state": scout.get("state"), "scout_nav": {k: (scout.get("nav") or {}).get(k) for k in
+                                  ("status", "reason", "goal", "replans", "guard_stops")},
+                                  "scout_pose": scout.get("pose"), "scout_mission": (scout.get("mission") or {}).get("active_waypoint_id"),
+                                  "events": [e["detail"][:120] for e in s["events"][:8]]})
         time.sleep(0.5)
     assert auto["state"] == "COMPLETED", auto
     page.get_by_test_id("autonomy-state").get_by_text("COMPLETED").wait_for()
@@ -597,9 +605,22 @@ def test_local_autonomy_in_an_unknown_environment(page):
     page.get_by_test_id("reveal-truth").check()
     page.get_by_test_id("floorplan").wait_for()
     shot(page, "exploration-completed")
+    open_page(page, "Overview")  # ATH-402: the operation summary reflects the run
+    page.get_by_test_id("operation-summary").get_by_text("COMPLETED").wait_for()
     post(page, "/simulation/pause")
     page.evaluate("fetch('/api/simulation-speed', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: '{\"speed\": 1}'})")
     post(page, "/experiment", {"scenario_id": "stationary"})
+
+
+def test_exploration_history_and_export(page):
+    """ATH-402: the autonomy run of the previous test is in the persistent history and exports."""
+    open_page(page, "History")
+    table = page.get_by_test_id("history-explorations")
+    table.get_by_text("COMPLETED").first.wait_for()
+    assert page.get_by_test_id("export-explorations-csv").get_attribute("href") == "/api/history/explorations.csv"
+    text = page.evaluate("fetch('/api/history/explorations.csv').then(r => r.text())")
+    assert text.splitlines()[0].startswith("exploration_id,") and "COMPLETED" in text
+    shot(page, "history")
 
 
 def test_bandwidth_high_to_low_from_the_dashboard(page):

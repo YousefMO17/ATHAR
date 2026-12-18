@@ -249,6 +249,7 @@ class RobotWorker:
             self.camera = Camera(self.hw.world, env.entities, e.camera_fov_deg, 91, e.camera_range_m,
                                  seed=c.seed * 10 + (1 if self.robot_id == "R01" else 2))
             self._camera_at = None
+            agent.camera_range_m = e.camera_range_m
             backend = perception_backends.load(perception_backends.MODELS_DIR)
             agent.perception = Perception(backend, self.robot_id) if backend else None
         else:

@@ -531,3 +531,10 @@ ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .comms figure.frame figcaption { font-size: 12px; opacity: 0.8; margin-top: 4px; }
 .comms .decisions { padding-left: 18px; font-size: 13px; max-height: 200px; overflow: auto; }
 @media (max-width: 1100px) { .comms .split.even { grid-template-columns: 1fr; } }
+
+/* Operation summary and History (ATH-402) */
+.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 18px; margin: 0; }
+.summary-grid dt { font-size: 12px; opacity: 0.7; }
+.summary-grid dd { margin: 2px 0 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.history .scroll { overflow-x: auto; }
+.history td { white-space: nowrap; max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
