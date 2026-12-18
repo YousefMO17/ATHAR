@@ -539,3 +539,7 @@ ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .history .scroll { overflow-x: auto; }
 .history td { white-space: nowrap; max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
 .history td.reports a { margin-inline-end: 8px; }
+
+/* 3D view (ATH-404) */
+.view3d canvas.viewer { width: 100%; height: 520px; display: block; border-radius: 6px; cursor: grab; touch-action: none; }
+.view3d button.on { background: #233a63; border-color: #4d82ea; }

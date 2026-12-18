@@ -17,6 +17,7 @@ from backend.history import HistoryStore
 from mapping.provider import MapCatalog
 from ai_interfaces import perception as perception_backends
 from backend.exploration import ExplorationView
+from backend import model3d
 from backend import report as reports
 from backend.semantic import SemanticView
 from simulation import perception_training
@@ -888,6 +889,20 @@ class Core:
             path.parent.mkdir(parents=True, exist_ok=True)
             if not path.exists():
                 path.write_bytes(self.exploration.png("combined", False))
+
+    def scene3d(self, source: str) -> dict:
+        """ATH-404 Mode A: the inserted map's own geometry, or what the robots discovered."""
+        with self._lock:
+            if not self.config.environment.map_id:
+                raise Refused("insert a map first: the 3D view extrudes an environment")
+            env = self.maps.load(self.config.environment.map_id)
+            if source == "plan":
+                return model3d.from_plan(env)
+            if source == "discovered":
+                if not self.exploration:
+                    raise Refused("nothing discovered yet")
+                return model3d.from_discovered(env, self.exploration.combined())
+            raise Refused(model3d.NO_MEASURED_SOURCE)
 
     REPORT_FORMATS = {"json": "application/json", "csv": "text/csv; charset=utf-8",
                       "html": "text/html; charset=utf-8", "pdf": "application/pdf"}

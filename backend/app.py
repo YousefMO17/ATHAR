@@ -353,6 +353,20 @@ def create_app(deployment: Deployment, *, realtime: bool = True, on_shutdown=Non
         return StreamingResponse(iter(core.history_csv(table)), media_type="text/csv; charset=utf-8", headers={
             "Content-Disposition": f'attachment; filename="athar_{table}.csv"'})
 
+    @app.get("/api/3d/{source}.{fmt}")
+    def scene3d(source: Literal["plan", "discovered", "measured"], fmt: Literal["json", "glb"]):
+        """ATH-404: Mode A extrusion as JSON (for the viewer) or a GLB file; `measured` is Mode B,
+        which has no source yet and answers 503 with the reason."""
+        try:
+            scene = core.scene3d(source)
+        except Refused as refusal:
+            raise HTTPException(503 if source == "measured" else 409, str(refusal)) from refusal
+        if fmt == "json":
+            return scene
+        from backend.model3d import to_glb
+        return Response(to_glb(scene), media_type="model/gltf-binary", headers={
+            "Content-Disposition": f'attachment; filename="athar_{scene["map_id"]}_{source}.glb"'})
+
     @app.get("/api/reports/{exploration_id}.{fmt}")
     def report(exploration_id: str, fmt: Literal["json", "csv", "html", "pdf"], lang: Literal["en", "ar"] = "en"):
         """A mission report (ATH-403): deterministic, from the saved exploration record."""
