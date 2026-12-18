@@ -359,9 +359,16 @@ def test_communication_lab_and_broker_over_real_mqtt(page):
     rows = page.get_by_test_id("assign-draft").locator("tbody tr")
     for i, (x, y) in enumerate(targets):
         # The page keeps updating with live data: measure the map where it is now, then click.
-        box = page.locator(".assign-map [data-testid=map-area]").bounding_box()
-        click_world(page, box, area, x, y)
-        until(lambda: rows.count() == i + 1, timeout_s=5)
+        # A click can land while the layout shifts; click again only if no row was added.
+        for _ in range(3):
+            box = page.locator(".assign-map [data-testid=map-area]").bounding_box()
+            click_world(page, box, area, x, y)
+            deadline = time.monotonic() + 3
+            while rows.count() == i and time.monotonic() < deadline:
+                time.sleep(0.1)
+            if rows.count() != i:
+                break
+        assert rows.count() == i + 1, rows.count()
     page.get_by_role("button", name="Move S3 earlier").click()
     order = [rows.nth(i).locator("td").nth(1).inner_text() for i in range(3)]
     assert order == ["S1", "S3", "S2"]
