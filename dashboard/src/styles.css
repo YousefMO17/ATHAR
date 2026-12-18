@@ -491,8 +491,6 @@ ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .map .floorplan .obstacle.debris { fill: rgba(160, 110, 60, 0.45); stroke: rgba(120, 80, 40, 0.8); }
 .map .floorplan .room-name { font-size: 11px; fill: var(--muted); pointer-events: none; }
 .map .navpath { fill: none; stroke-width: 1.5; stroke-dasharray: 5 4; stroke-opacity: 0.9; }
-.map .scalebar line { stroke: var(--text); stroke-width: 2; }
-.map .scalebar text { font-size: 11px; fill: var(--text); }
 .map-library { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; margin-top: 12px; }
 .map-card { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .map-card > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -501,3 +499,5 @@ ul.plain { margin: 0; padding-left: 18px; line-height: 1.6; }
 .map-card button { justify-self: start; }
 .maps .map { height: 460px; margin-top: 10px; }
 .map-card .preview { background: #0c1724; border-radius: 4px; }
+.map .floorplan .outline { fill: #13233a; stroke: #c9d6e6; stroke-width: 1.5; }
+.map .floorplan .wall-shape { fill: #c9d6e6; stroke: none; }

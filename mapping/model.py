@@ -38,6 +38,7 @@ class Wall:
     b: Point
     thickness: dict
     height: dict
+    polygon: list | None = None  # exact footprint when the source gives one (Swiss Dwellings)
 
     @property
     def length(self) -> float:
@@ -53,6 +54,7 @@ class Opening:
     a: Point
     b: Point
     width: dict
+    depth_m: float | None = None  # wall depth to cut through, when the source gives it
 
 
 @dataclass
@@ -118,10 +120,10 @@ class Environment:
             "format": FORMAT, "id": self.id, "name": self.name, "revision": self.revision, "frame_id": "map",
             "units": "m", "source": self.source, "scale": self.scale, "bounds": list(self.bounds),
             "outline": [list(p) for p in self.outline] if self.outline else None, "start": self.start,
-            "walls": [{"id": w.id, "a": list(w.a), "b": list(w.b), "thickness": w.thickness, "height": w.height}
-                      for w in self.walls],
-            "openings": [{"id": o.id, "kind": o.kind, "a": list(o.a), "b": list(o.b), "width": o.width}
-                         for o in self.openings],
+            "walls": [{"id": w.id, "a": list(w.a), "b": list(w.b), "thickness": w.thickness, "height": w.height,
+                       **({"polygon": [list(q) for q in w.polygon]} if w.polygon else {})} for w in self.walls],
+            "openings": [{"id": o.id, "kind": o.kind, "a": list(o.a), "b": list(o.b), "width": o.width,
+                          **({"depth_m": o.depth_m} if o.depth_m else {})} for o in self.openings],
             "rooms": [{"id": r.id, "name": r.name, "category": r.category, "polygon": [list(p) for p in r.polygon]}
                       for r in self.rooms],
             "obstacles": [{"id": o.id, "kind": o.kind, "polygon": [list(p) for p in o.polygon], "height": o.height}
@@ -142,8 +144,9 @@ class Environment:
             id=d["id"], name=d["name"], source=d["source"], scale=d["scale"], bounds=tuple(d["bounds"]),
             revision=d.get("revision", 1), start=d.get("start") or {}, notes=d.get("notes", []),
             outline=[pt(p) for p in d["outline"]] if d.get("outline") else None,
-            walls=[Wall(w["id"], pt(w["a"]), pt(w["b"]), w["thickness"], w["height"]) for w in d["walls"]],
-            openings=[Opening(o["id"], o["kind"], pt(o["a"]), pt(o["b"]), o["width"]) for o in d["openings"]],
+            walls=[Wall(w["id"], pt(w["a"]), pt(w["b"]), w["thickness"], w["height"],
+                        [pt(q) for q in w["polygon"]] if w.get("polygon") else None) for w in d["walls"]],
+            openings=[Opening(o["id"], o["kind"], pt(o["a"]), pt(o["b"]), o["width"], o.get("depth_m")) for o in d["openings"]],
             rooms=[Room(r["id"], r["name"], r["category"], [pt(p) for p in r["polygon"]]) for r in d["rooms"]],
             obstacles=[Obstacle(o["id"], o["kind"], [pt(p) for p in o["polygon"]], o["height"])
                        for o in d["obstacles"]],
@@ -169,6 +172,8 @@ class Environment:
         move = lambda p: [round(p[0] - cx, 4), round(p[1] - cy, 4)]
         for w in d["walls"] + d["openings"]:
             w["a"], w["b"] = move(w["a"]), move(w["b"])
+            if w.get("polygon"):
+                w["polygon"] = [move(q) for q in w["polygon"]]
         for r in d["rooms"] + d["obstacles"]:
             r["polygon"] = [move(p) for p in r["polygon"]]
         if d["outline"]:

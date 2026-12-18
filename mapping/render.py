@@ -19,6 +19,9 @@ def svg_preview(env: Environment, width_px: int = 240) -> str:
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width_px} {height_px}" '
              f'width="{width_px}" height="{height_px}" role="img" aria-label="{escape(env.name)}">',
              f'<rect width="{width_px}" height="{height_px}" fill="#0c1724"/>']
+    if env.outline:
+        pts = " ".join(f"{X(x)},{Y(y)}" for x, y in env.outline)
+        parts.append(f'<polygon points="{pts}" fill="#13233a" stroke="#c9d6e6" stroke-width="1.5"/>')
     for r in env.rooms:
         pts = " ".join(f"{X(x)},{Y(y)}" for x, y in r.polygon)
         parts.append(f'<polygon points="{pts}" fill="#13233a" stroke="none"/>')
@@ -26,6 +29,10 @@ def svg_preview(env: Environment, width_px: int = 240) -> str:
         pts = " ".join(f"{X(x)},{Y(y)}" for x, y in o.polygon)
         parts.append(f'<polygon points="{pts}" fill="#3a4a60"/>')
     for wl in env.walls:
+        if wl.polygon:
+            pts = " ".join(f"{X(x)},{Y(y)}" for x, y in wl.polygon)
+            parts.append(f'<polygon points="{pts}" fill="#c9d6e6"/>')
+            continue
         stroke = max(1.0, (wl.thickness["value"] or 0.1) * scale)
         parts.append(f'<line x1="{X(wl.a[0])}" y1="{Y(wl.a[1])}" x2="{X(wl.b[0])}" y2="{Y(wl.b[1])}" '
                      f'stroke="#c9d6e6" stroke-width="{stroke:.1f}"/>')

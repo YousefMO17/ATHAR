@@ -192,8 +192,8 @@ class RobotAgent:
         if self.active["name"] == "GO_TO":
             linear, angular, remaining = self._steer(self.target, self.speed)
             if self.nav and self.nav.status == "unreachable":
-                self.publish_event("PATH_NOT_FOUND", "warning", f"no path to {self.target} on {self.robot_id}'s map")
-                self._finish_active("failed", "execution_error", "no path to the target on the robot's map")
+                self.publish_event("PATH_NOT_FOUND", "warning", f"{self.robot_id} to {self.target}: {self.nav.reason}")
+                self._finish_active("failed", "execution_error", self.nav.reason)
             elif remaining <= ARRIVAL_TOLERANCE_M:
                 self._finish_active("completed", None, f"arrived, {remaining:.3f} m from target")
             else:
@@ -215,8 +215,8 @@ class RobotAgent:
         linear, angular, remaining = self._steer((waypoint.x_m, waypoint.y_m), waypoint.speed_mps or self.speed)
         if self.nav and self.nav.status == "unreachable":
             self.hw.stop()
-            self.publish_event("PATH_NOT_FOUND", "warning", f"waypoint {waypoint.waypoint_id} is not reachable")
-            self.mission.fail(self.now, f"no path to waypoint {waypoint.waypoint_id} on the robot's map")
+            self.publish_event("PATH_NOT_FOUND", "warning", f"waypoint {waypoint.waypoint_id}: {self.nav.reason}")
+            self.mission.fail(self.now, f"waypoint {waypoint.waypoint_id}: {self.nav.reason}")
             self._mission_changed()
         elif remaining <= ARRIVAL_TOLERANCE_M:
             self.hw.stop()
