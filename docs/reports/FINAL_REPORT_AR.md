@@ -1,6 +1,6 @@
 # تقرير هندسي نهائي: ATHAR، مرحلة المحاكاة والسوفتوير
 
-**التاريخ:** 2026-12-18
+**التاريخ:** 2026-12-18 (اتحدّث بعد الـ merge على `main`)
 **النطاق:** خارطة الطريق المعتمدة ("Updated Operational Requirements"، الأقسام 1 لـ 23، والتوضيحات بعدها).
 **مهم:** كل النتايج هنا **محاكاة** على كمبيوتر واحد (Windows)، ومعاها CI على Windows وUbuntu. ولا نتيجة فيهم اتقاست على عتاد حقيقي.
 
@@ -23,25 +23,27 @@
   - الأوامر عمرها ما بتستنى ورا الفيديو.
 - **History دائم، وExport CSV/JSON، وتقارير AR/EN (PDF عربي RTL)، و3D view مع تصدير GLB.**
 - **الاختبارات:** آخر تشغيل كامل على قمة الـ stack، وفيه كل اختبارات المتصفح: **337 passed**.
-- **الـ CI:** من PR #6 لـ #17 ناجحين على Windows وUbuntu. ‏#18 لـ #20 كان الـ CI لسه شغال وقت كتابة التقرير.
+- **الـ merge:** الـ PRs من #6 لـ #20 اتعملهم merge على `main` بموافقة المالك، و`main` دلوقتي عند `73888ce`.
+- **الـ CI:** كل PR عدّى على Windows وUbuntu قبل الـ merge بتاعه. CI على `main` بعد الـ merge: **ناجح** على Windows وUbuntu (GitHub Actions run 50388552108).
+- **الـ merge وافق على الكود بس، مش على القرارات.** القرارات المستنية موافقة في [PENDING_DECISIONS.md](PENDING_DECISIONS.md).
 
 ---
 
 ## 2. الـ Tasks اللي اتعملت
 
-| Task | المحتوى | الحالة | PR |
+| Task | المحتوى | الحالة | PR و merge commit |
 |---|---|---|---|
-| ATH-501 | بيئات metric، ونافيجيشن بيحسب حجم الروبوت، وMap Library | Simulation verified | [#12](https://github.com/YousefMO17/ATHAR/pull/12) |
-| ATH-503 | خرايط Swiss Dwellings (20 دور حقيقي القياس) | Software verified (الداتا برّه Git) | [#13](https://github.com/YousefMO17/ATHAR/pull/13) |
-| ATH-502 | Exploration وLOCAL autonomy ونقطة الالتقاء | Simulation verified | [#14](https://github.com/YousefMO17/ATHAR/pull/14) |
-| ATH-601 | كاميرا محاكاة وclassifier وواجهة `ai_interfaces/` | Simulation verified؛ وSCTNet **Blocked** | [#15](https://github.com/YousefMO17/ATHAR/pull/15) |
-| ATH-602 | Semantic observations ومراجعة المشغّل | Simulation verified | [#16](https://github.com/YousefMO17/ATHAR/pull/16) |
-| ATH-603 | Adaptive comms وP0–P4 وedge engine وفريمات حقيقية | Simulation verified | [#17](https://github.com/YousefMO17/ATHAR/pull/17) |
-| ATH-402 | ملخص التشغيل وExploration History والـ Export | Software verified | [#18](https://github.com/YousefMO17/ATHAR/pull/18) |
-| ATH-403 | تقارير AR/EN بصيغ JSON/CSV/HTML/PDF | Software verified | [#19](https://github.com/YousefMO17/ATHAR/pull/19) |
-| ATH-404 | 3D Mode A وواجهة Mode B وتصدير GLB | Software verified | [#20](https://github.com/YousefMO17/ATHAR/pull/20) |
+| ATH-501 | بيئات metric، ونافيجيشن بيحسب حجم الروبوت، وMap Library | Simulation verified | [#12](https://github.com/YousefMO17/ATHAR/pull/12), `54cf9c3` |
+| ATH-503 | خرايط Swiss Dwellings (20 دور حقيقي القياس) | Software verified (الداتا برّه Git) | [#13](https://github.com/YousefMO17/ATHAR/pull/13), `a16cd8b` |
+| ATH-502 | Exploration وLOCAL autonomy ونقطة الالتقاء | Simulation verified | [#14](https://github.com/YousefMO17/ATHAR/pull/14), `4de8247` |
+| ATH-601 | كاميرا محاكاة وclassifier وواجهة `ai_interfaces/` | Simulation verified؛ وSCTNet **Blocked** | [#15](https://github.com/YousefMO17/ATHAR/pull/15), `868c6e6` |
+| ATH-602 | Semantic observations ومراجعة المشغّل | Simulation verified | [#16](https://github.com/YousefMO17/ATHAR/pull/16), `8631717` |
+| ATH-603 | Adaptive comms وP0–P4 وedge engine وفريمات حقيقية | Simulation verified | [#17](https://github.com/YousefMO17/ATHAR/pull/17), `17a0cf2` |
+| ATH-402 | ملخص التشغيل وExploration History والـ Export | Software verified | [#18](https://github.com/YousefMO17/ATHAR/pull/18), `52ae176` |
+| ATH-403 | تقارير AR/EN بصيغ JSON/CSV/HTML/PDF | Software verified | [#19](https://github.com/YousefMO17/ATHAR/pull/19), `cdfbb6f` |
+| ATH-404 | 3D Mode A وواجهة Mode B وتصدير GLB | Software verified | [#20](https://github.com/YousefMO17/ATHAR/pull/20), `73888ce` |
 
-كل PR مبني فوق اللي قبله (stacked)، و**مفيش ولا واحد اتعمله merge على `main`**.
+الـ PRs اللي قبلهم (#6 لـ #11: ATH-105 و201 و103 و401 و301 و303) اتعملهم merge برضه في نفس اليوم. كل PR اتعمله merge commit عادي (من غير squash ولا rebase)، والفروع ماتمسحتش، وماحصلش أي force-push.
 
 ---
 
@@ -54,6 +56,9 @@
 | `tsc` و`npm run build` | نضاف |
 | اختبار المتصفح بتاع LOCAL autonomy، اتكرر 5 مرات بعد الإصلاح | 5 من 5 (قبل الإصلاح وقع مرة من 5) |
 | تكرار اختبارات الاستكشاف (apartment وnarrow) 4 مرات | 4 من 4 |
+| السويت الكامل تاني بعد إصلاح اختبارين flaky (قبل الـ merge مباشرة) | **337 passed** |
+| CI على #18 لـ #20 بعد الإصلاح | ناجح على Windows وUbuntu |
+| CI على `main` بعد الـ merge (commit `73888ce`) | **ناجح** على Windows وUbuntu (GitHub Actions run 50388552108) |
 
 **اختبارات المتصفح بتغطي:**
 - autonomy في UNKNOWN لحد COMPLETED؛
@@ -127,7 +132,9 @@
 7. **سعات الوصلة (6/48/250 kB/s) افتراضات** للمحاكاة، مش قياس.
 8. **الـ PDF محتاج Playwright وChrome** (dev dependency). من غيرهم الـ PDF بيرجع 503 ومعاه السبب، والصيغ التانية شغالة عادي.
 9. **الـ 3D:** viewer بسيط بتاعي، لأن three.js مش dependency متوافق عليها. الحيطان المايلة شكلها "مدرّج" بسبب الـ grid اللي مقاسه 5 سم.
-10. **غلطة اتعملت واتصلحت:** ملف الموديل المتدرب (2.6 MB) اتعمله commit بالغلط على فرع ATH-502، واتشال في الـ commit اللي بعده. لسه موجود في تاريخ الفرع، وده مش secret. لو حابب ينضف التاريخ، محتاج force-push، وده **محتاج موافقتك**. أنا ماعملتهوش.
+10. **غلطة اتعملت واتصلحت:** ملف الموديل المتدرب (2.6 MB) اتعمله commit بالغلط على فرع ATH-502، واتشال في الـ commit اللي بعده. بعد الـ merge بقى جزء من تاريخ `main` (مش في آخر نسخة من الملفات)، وده مش secret. **التاريخ ماتعادش كتابته، وماحصلش force-push**، زي ما طلبت.
+11. **SCTNet لسه Blocked ومش متكامل.** مفيش أي نتيجة هنا من موديل الـ AI team.
+12. **مفيش أي حاجة Hardware verified.** كل النتايج محاكاة أو سوفتوير على كمبيوتر واحد. وCubiCasa5K لسه Blocked.
 
 ---
 
@@ -139,6 +146,8 @@
 | جعفر لمس حيطة باب | كان بيقص الركن: بيتخطى نقط مسار لحد 0.15 م، والـ guard بيفحص نقطة واحدة | فحص كل خلية لقدام، وtolerance بقى 0.08 م |
 | سفروت وقف 29,000 مرة قدام الممر | النقطة اللي بتصلّح موقعه على المسار كانت بتتشال | إعادة توسيط، وحد 20 ث ومعاه سبب |
 | الرسايل الدلالية استنت 4.3 ث ورا فريم كبير | الميديا كانت بتدخّل الـ bucket في دين | P3 وP4 مايتبعتوش غير لو الرسالة كلها موجودة في الـ bucket |
+| اختبار وقوف المهمة عند وقوع الوصلة فشل على Ubuntu (#18) | كان بيقارن بموقع قديم سجّله Core قبل ما الروبوت يقف | المرجع بقى telemetry جديد بعد رجوع الوصلة |
+| اختبار Communication Lab في المتصفح فشل على Windows (#20) | ضغطة على الخريطة ماتسجلتش وهي بتتحرك مع الداتا الحية | يضغط تاني لو مفيش صف اتضاف (3 محاولات) |
 | تقرير الـ run ماكانش بيبيّن تأكيد المشغّل اللي حصل بعد النهاية | الـ record اتقفل قبل المراجعة | المراجعة بتتحفظ في الـ record |
 
 ---
@@ -193,10 +202,10 @@
 
 ## 9. محتاج قرارك
 
-1. **Merge:** الـ PRs من #6 لـ #20 كلها مستنية موافقتك. اقتراحي إن الـ merge يمشي بالترتيب من تحت لفوق.
-2. **قرارات مستنية موافقة:** D-36 وD-39 وD-40 وD-42 وD-46 من قبل، وD-48 لحد D-60 بتوع المرحلة دي. كلها مكتوبة في `docs/DECISIONS.md`. أهمهم:
-   - **D-51:** جعفر يقدر يتحرك وسفروت برّه في الـ autonomy بس.
-   - **D-57 وD-58:** قيم الوصلة وسياسة الـ edge engine.
-   - **D-60:** الـ 3D من غير three.js.
+1. **القرارات:** الـ merge ماوافقش على أي قرار. القائمة كاملة بالنص الحرفي في [PENDING_DECISIONS.md](PENDING_DECISIONS.md):
+   - **8 Proposed** محتاجين رأيك: D-27، D-30، D-31، D-36، D-39، D-40، D-42، D-46.
+   - **3 Assumptions** هتتغير بقيم مقاسة لما العتاد ييجي: D-49، D-50، D-55.
+   - **22 implementation choice** قابلين للرجوع فيهم، ومستنيين تأكيدك: D-24، D-25، D-28، D-32 لـ D-35، D-37، D-38، D-41، D-43، D-47، D-48، D-51 لـ D-54، D-56 لـ D-60.
+2. **الأسئلة المفتوحة O-01 لـ O-15** (العتاد، مكان الـ mapping، مخرجات الـ AI team، قواعد المسابقة) لسه مفتوحة في `docs/DECISIONS.md`.
 3. **هل توافق تضيف three.js؟** (اختياري، viewer أحسن) **وهل نجهّز environment معزول لـ SCTNet؟** (تحميل كبير، ومحتاج صور).
-4. **تنضيف تاريخ فرع ATH-502** من ملف الموديل: محتاج force-push، وده مش هيتعمل من غير موافقتك.
+4. **ملف الموديل في التاريخ:** فاضل زي ما هو. مش هيتعمل rewrite ولا force-push.
