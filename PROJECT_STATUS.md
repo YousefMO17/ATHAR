@@ -1,6 +1,6 @@
 # Project Status
 
-**Updated:** 2026-12-18 · ATH-502 exploration and LOCAL autonomy in review · ATH-503 map datasets in review · ATH-501 environments and navigation in review · ATH-303 sync and history in review · ATH-301 durable store in review · ATH-105 in review (pull request 6) · ATH-201 in review (pull request 7) · ATH-103 in review (pull request 8, with the owner acceptance fixes) · **ATH-401 sortie lifecycle in review (branch `feat/ATH-401-sortie-lifecycle`)**
+**Updated:** 2026-12-18 · ATH-601 simulated perception in review · ATH-502 exploration and LOCAL autonomy in review · ATH-503 map datasets in review · ATH-501 environments and navigation in review · ATH-303 sync and history in review · ATH-301 durable store in review · ATH-105 in review (pull request 6) · ATH-201 in review (pull request 7) · ATH-103 in review (pull request 8, with the owner acceptance fixes) · **ATH-401 sortie lifecycle in review (branch `feat/ATH-401-sortie-lifecycle`)**
 Mode of work: software first, task by task, assigned by the owner (D-17 to D-20).
 
 | Area | Status | Evidence |
@@ -24,7 +24,9 @@ Mode of work: software first, task by task, assigned by the owner (D-17 to D-20)
 | Indoor environments and navigation (ATH-501): metric `athar-map-1` maps with measured/estimated/assumed/unknown dimensions, four original synthetic maps, occupancy grid, footprint-aware A*, collision in the simulated body, robot-side navigator, Map Library page with Insert Map (KNOWN MAP and UNKNOWN ENVIRONMENT) | Simulation verified on one computer; footprints assumed (D-49) | `tests/test_navigation.py`; `docs/NAVIGATION.md`; screenshot `docs/screenshots/ath-501/` |
 | Map datasets (ATH-503): Swiss Dwellings converter (primary, CC BY 4.0), 20 curated metric floors, HouseExpo converter (off by default, SUNCG provenance), catalog with validation stats and thumbnails, start pose selection, seeded ground truth; CubiCasa5K blocked (download stalled) | Software verified on one computer; datasets outside Git | `tests/test_navigation.py` (dataset tests skip without prepared data); `docs/MAP_DATASETS.md` |
 | Exploration and LOCAL autonomy (ATH-502): simulated 360° range sensor (assumed values), each robot's own occupancy map, frontier exploration, map sharing (`sim.map.update`, contract sim-1.6), Jaafar's deploy decision from its own map, versioned rendezvous, recovery only with both robots at the rendezvous, cancel recalls the scout, Exploration page with per-robot and combined maps and an engineer-only ground-truth evaluation | Simulation verified (real processes over MQTT, known poses, not SLAM) | `tests/test_exploration.py`; `docs/EXPLORATION.md`; D-50 to D-54 |
-| ATH-601, 602, 603, 402, 403, 404 | Approved (owner directive 2026-12-18), not finished | `docs/BACKLOG.md` |
+| Simulated perception (ATH-601): forward camera with occlusion, synthetic appearance features (no labels reach the robot), ATHAR's scikit-learn simulation classifier with held-out metrics and an `unknown` class, projection with the robot's own pose; SCTNet adapter reports itself unavailable | Simulation verified (synthetic features, not images; no real-world accuracy) | `tests/test_perception.py`; `docs/PERCEPTION.md`; D-55 |
+| SCTNet (AI team model) | Blocked: needs RGB images (the simulator has none) and an isolated PyTorch environment (not installed) | `ai_interfaces/perception.py` |
+| ATH-602, 603, 402, 403, 404 | Approved (owner directive 2026-12-18), not finished | `docs/BACKLOG.md` |
 | Firmware, ROS 2, SLAM | Not started | — |
 | Docker, AWS, Terraform, monitoring tools | Optional, not planned | D-19 |
 | Hardware | Not ready; availability date unknown | `docs/HARDWARE_STATUS.md` |

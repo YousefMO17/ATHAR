@@ -15,7 +15,9 @@ from datetime import datetime, timezone
 
 from backend.history import HistoryStore
 from mapping.provider import MapCatalog
+from ai_interfaces import perception as perception_backends
 from backend.exploration import ExplorationView
+from simulation import perception_training
 from simulation.world import World
 from backend.network import NetworkLink
 from backend.recorder import Recorder
@@ -120,6 +122,10 @@ class Core:
 
     # ======================== process lifetime ==============================
     def start(self) -> None:
+        try:  # ATH-601: the simulation classifier, trained once per machine (simulation only)
+            perception_training.ensure(perception_backends.MODELS_DIR)
+        except Exception as error:  # noqa: BLE001 - perception stays off and says why
+            self._event("PERCEPTION_UNAVAILABLE", "warning", f"simulation classifier not trained: {error}")
         with self._lock:
             self._open_network()
             for runtime in self.supervisor.runtimes.values():
@@ -1289,6 +1295,7 @@ class Core:
                 robot["expected_off"] = self.config.rescue and robot["id"] == "R02" and robot["power"] == "off"
                 # the robot's own navigation state, read over the simulator's control pipe like `body`
                 robot["nav"] = self.supervisor[robot["id"]].info.get("nav")
+                robot["perception"] = self.supervisor[robot["id"]].info.get("perception")
             recording = self.recorder.active
             return {
                 "mode": "simulation",

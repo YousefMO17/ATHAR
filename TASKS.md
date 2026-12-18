@@ -23,6 +23,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-501 | Indoor environments: metric map format, synthetic test maps, occupancy grid, footprint-aware A*, collision, robot navigator, Map Library and Insert Map | Owner directive 2026-12-18 (spec sections 1, 3, 19-23, metric geometry); `docs/NAVIGATION.md` | In review |
 | ATH-503 | Map datasets and Map Library: Swiss Dwellings (primary), HouseExpo (optional), curated metric maps, validation, catalog, thumbnails | Owner directive 2026-12-18 (spec sections 2, 3, 18); `docs/MAP_DATASETS.md`; CubiCasa5K blocked by download | In review |
 | ATH-502 | Simulated exploration and LOCAL autonomy: range sensor, own maps, frontiers, map sharing, deploy decision, rendezvous, recovery, Exploration page, evaluation | Owner directive 2026-12-18 (spec sections 4-6, 19-23); `docs/EXPLORATION.md` | In review |
+| ATH-601 | Simulated perception: camera, synthetic appearance features, simulation classifier with measured metrics, `unknown` class, projection; SCTNet adapter | Owner directive 2026-12-18 (spec sections 7-8); `docs/PERCEPTION.md` | In review |
 
 ## Owner and team inputs
 

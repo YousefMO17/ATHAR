@@ -34,6 +34,9 @@ from mapping.grid import UNKNOWN, rasterise
 from mapping.planner import Footprint
 from mapping.provider import MapCatalog
 from robotics.navigation import Navigator
+from ai_interfaces import perception as perception_backends
+from robotics.perception import Perception
+from simulation.camera import Camera
 from simulation.sensors import RangeSensor
 from simulation.world import World
 
@@ -52,6 +55,8 @@ class RobotWorker:
         self.robot_id = robot_id
         self.transport = transport
         self.sensor = None      # simulated range sensor when an environment is inserted (ATH-502)
+        self.camera = None      # simulated camera (ATH-601)
+        self._camera_at = None
         self._sensed_at = None
         self.data_dir = data_dir
         self.online = True       # this robot's MQTT client is open (D-41: closed while powered off)
@@ -144,6 +149,7 @@ class RobotWorker:
             "io": self._io(),
             "sortie": self.agent.sortie.report() if self.agent and self.agent.sortie else None,
             "nav": self.agent.nav.view() if self.agent and self.agent.nav else None,
+            "perception": self.agent.perception.view() if self.agent and self.agent.perception else None,
         }
 
     def _io(self) -> dict:
@@ -228,8 +234,13 @@ class RobotWorker:
             self.sensor = RangeSensor(self.hw.world, 360.0, e.sensor_rays.get(self.robot_id, 720),
                                       e.sensor_range_m.get(self.robot_id, 4.0))
             self._sensed_at = None
+            self.camera = Camera(self.hw.world, env.entities, e.camera_fov_deg, 91, e.camera_range_m,
+                                 seed=c.seed * 10 + (1 if self.robot_id == "R01" else 2))
+            self._camera_at = None
+            backend = perception_backends.load(perception_backends.MODELS_DIR)
+            agent.perception = Perception(backend, self.robot_id) if backend else None
         else:
-            self.sensor = None
+            self.sensor = self.camera = None
         if not c.rescue:
             return
         if self.robot_id == "R02":
@@ -317,6 +328,10 @@ class RobotWorker:
             return
         self._sensed_at = self.now
         self.agent.sense(self.sensor.scan(self.hw.x, self.hw.y, self.hw.yaw), self.sensor.max_range_m)
+        if self.camera and self.agent.perception and (
+                self._camera_at is None or self.now - self._camera_at >= self.config.environment.camera_period_s - 1e-9):
+            self._camera_at = self.now
+            self.agent.perceive(self.camera.frame(self.hw.x, self.hw.y, self.hw.yaw))
 
     def _step(self) -> None:
         if self.powered:
