@@ -107,7 +107,7 @@ class SortieManager:
     # LOCAL autonomy (ATH-502): why Sfaroot was deployed and where both robots meet (versioned)
     decision: str | None = None
     rendezvous: dict | None = None
-    free_while_cooperating: bool = False  # Jaafar keeps exploring while the scout works (replaces D-39 there)
+    free_while_cooperating: bool = True   # Jaafar may drive while the scout works (D-39 superseded, owner 2026-12-18)
     wait_for_jaafar: bool = False         # recover only once Jaafar has stopped at the rendezvous
     jaafar_ready: bool = False
     _wake_latched: bool = False
@@ -124,6 +124,8 @@ class SortieManager:
 
     @property
     def holds_position(self) -> bool:
+        # Owner ruling (2026-12-18, D-39 not accepted): Jaafar is stationary for deployment and from the
+        # recall to the end of docking, not for the whole sortie. While Sfaroot explores it is free.
         if self.free_while_cooperating and self.state == "COOPERATING":
             return False
         return self.state not in FREE_TO_DRIVE
@@ -168,7 +170,9 @@ class SortieManager:
             "wake": None if s == "DOCKED_OFF" else
                     ("a wake-up is already in progress" if s == "WAKING" else f"Sfaroot is already awake ({s})"),
             "deploy": None,
-            "recall": None if (s == "COOPERATING" or s in ("MECH_FAULT", "R02_UNRECOVERED")) and not self.inputs.in_bay
+            "recall": ("Jaafar must be stationary: Sfaroot returns to Jaafar's bay where it stands (interlock I-2)"
+                       if self.jaafar_moving and not self.inputs.in_bay else None)
+                      if (s == "COOPERATING" or s in ("MECH_FAULT", "R02_UNRECOVERED")) and not self.inputs.in_bay
                       else "Sfaroot is not out of the bay",
             "shutdown": None if s in ("SYNC_INCOMPLETE", "POWER_FAULT", "SORTIE_ABORTED") and self.inputs.in_bay
                         and self.link == "connected" else
@@ -371,7 +375,23 @@ class SortieManager:
         self._command("SCOUT_RETURN", {"sortie_id": self.sortie_id, "bay": bay,
                                        "approach": {"x_m": approach[0], "y_m": approach[1]}})
 
+    def _not_recoverable(self) -> str | None:
+        """Why Sfaroot is not in a safely recoverable state for an orderly shutdown, or None (D-42):
+        it must be in the bay, confirmed by the bay sensor, with the lock engaged."""
+        if not self.inputs.in_bay:
+            return "the bay sensor does not confirm Sfaroot in place"
+        if not self.lock:
+            return "the bay lock is not engaged"
+        return None
+
     def _shutdown(self, why: str) -> None:
+        if unsafe := self._not_recoverable():
+            # Never shut down a scout that is not safely recoverable; keep the event and the reason.
+            self.event("SCOUT_SHUTDOWN_REFUSED", "warning", f"{why}: not shut down, {unsafe}")
+            if self.state not in FAULTS:
+                self._fail("MECH_FAULT", f"{why}; Sfaroot is not in a safely recoverable state ({unsafe}), "
+                                         f"so it was not shut down")
+            return
         self.sync = {"manifest_id": None, "phase": "waiting", "required_total": 0, "required_verified": 0,
                      "failed": 0, "mismatches": 0}
         self._enter("SYNCING", "saving", f"{why}: Sfaroot saves its sortie data, Jaafar verifies it, then Sfaroot halts")
@@ -462,8 +482,19 @@ class SortieManager:
             self.event("SCOUT_AT_RENDEZVOUS", "info", "Sfaroot finished its region and waits at the rendezvous for Jaafar")
             self.changed()
         elif state == "COMPLETED" and self.state == "COOPERATING" and self.setup.return_when_done:
-            self._recall("mission completed")
+            if self.jaafar_moving:
+                self._recall_due = "mission completed"
+                self.event("SCOUT_RECALL_WAITING", "info", "Sfaroot finished; the return starts once Jaafar is stationary")
+            else:
+                self._recall("mission completed")
             self.changed()
+
+    _recall_due: str | None = None
+
+    def _in_cooperating(self) -> None:
+        if self._recall_due and not self.jaafar_moving:
+            why, self._recall_due = self._recall_due, None
+            self._recall(why)
 
     def _send_plan(self) -> None:
         try:
@@ -483,7 +514,8 @@ class SortieManager:
 
     def _close(self, reason: str) -> None:
         self.lock, self.pending, self.exit = True, None, None
-        self.free_while_cooperating = self.wait_for_jaafar = self.jaafar_ready = False
+        self.wait_for_jaafar = self.jaafar_ready = False
+        self.free_while_cooperating, self._recall_due = True, None
         self._enter("DOCKED_OFF", "docked_off", reason)
         self.sortie_id = None
 

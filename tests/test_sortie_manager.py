@@ -202,3 +202,42 @@ def test_the_v1_state_sortie_payload_stays_within_the_accepted_contract():
     payload = h.sm.contract_state()
     assert set(payload) == {"state", "previous", "reason", "attempt", "plan_version"}
     assert payload["attempt"] >= 1 and payload["reason"]
+
+
+def test_a_preparing_timeout_shuts_down_only_a_safely_recoverable_scout():
+    """D-42 as accepted (2026-12-18): orderly shutdown only with Sfaroot in the bay and locked;
+    the timeout and any refusal stay recorded as events."""
+    h = Harness(prepare_timeout_s=1.0)
+    h.awake()
+    h.tick(1.2)
+    assert "SCOUT_NOT_DEPLOYED" in h.events and h.sm.state == "SYNCING"
+    assert h.sent[-1][0] == "SCOUT_SHUTDOWN"
+
+    h = Harness(prepare_timeout_s=1.0)
+    h.awake()
+    h.inputs.in_bay = False  # e.g. a faulty bay sensor
+    h.tick(1.2)
+    assert "SCOUT_NOT_DEPLOYED" in h.events and "SCOUT_SHUTDOWN_REFUSED" in h.events
+    assert h.sm.state == "MECH_FAULT" and all(name != "SCOUT_SHUTDOWN" for name, _ in h.sent)
+
+
+def test_jaafar_is_free_while_the_scout_explores_but_stationary_for_deploy_and_return():
+    """Owner ruling 2026-12-18 (D-39 not accepted): stationary for deployment and from the recall to
+    the end of docking, free while Sfaroot explores; a recall waits until Jaafar has stopped."""
+    h = Harness()
+    h.awake()
+    assert h.sm.holds_position  # deployment: Jaafar stays put
+    h.sm.request("deploy")
+    h.scout("sim.command.ack", {"command_id": "cmd-1", "status": "accepted"})
+    h.inputs.in_bay = False
+    h.scout("sim.command.ack", {"command_id": "cmd-1", "status": "completed"})
+    h.tick()
+    assert h.sm.state == "COOPERATING", h.sm.reason
+    assert not h.sm.holds_position  # Sfaroot explores; Jaafar may explore too
+    h.tick(moving=True)
+    with pytest.raises(SortieError, match="stationary"):
+        h.sm.request("recall")
+    assert h.sm.state == "COOPERATING"
+    h.tick(moving=False)
+    h.sm.request("recall")
+    assert h.sm.state == "RENDEZVOUS" and h.sm.holds_position  # final return and docking: stationary

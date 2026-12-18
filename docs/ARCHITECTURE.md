@@ -43,6 +43,13 @@ Jaafar sensors  -> R01 agent -> AI adapter -> semantic transport -----+-> Jaafar
 | Bulk data | HTTP with resumable, checksummed upload | Same protocol |
 | Semantic saving | Only if segmentation runs on Sfaroot | Yes, if segmentation runs on Jaafar |
 
+**Perception deployment (D-62, owner 2026-12-18).** The AI team's final perception model runs on
+the Raspberry Pi hardware, not on the ground-station laptop. Until hardware integration, ATHAR's
+simulated classifier stands in for it behind the same model-independent interface
+(`ai_interfaces/`), and every observation says whether it is `simulated` or `hardware`. SCTNet
+deployment and hardware inference verification are **Deferred** to hardware integration;
+ATHAR Command Center does not depend on SCTNet.
+
 **Consequence for the research question.** If SCTNet runs on Jaafar, Sfaroot still sends images
 over Link 1, so the semantic saving appears on Link 2 only. Reports must state results per link.
 
@@ -112,6 +119,18 @@ Link loss is a **flag, not a state**, because behaviour depends on the state it 
 | `RETURNING` | Continue to the agreed fallback point while localisation is valid |
 | Any, with localisation invalid | `SAFE_STOP`, preserve data |
 
+**Current simulation policy (D-30, D-40, accepted 2026-12-18):** on link loss the robot stops
+manual movement and Go To and pauses a running mission, and nothing resumes by itself when the
+link returns. The table above is the hardware target; autonomous recovery and return are to be
+re-evaluated during hardware integration.
+
+### 4.2.1 Cooperative sortie (D-61, owner ruling 2026-12-18)
+
+Jaafar and Sfaroot explore independently and concurrently, then return to an agreed rendezvous
+point. Jaafar is stationary during deployment and during the final return and docking, not
+during the whole sortie. A recall starts only once Jaafar is stationary. D-39 (Jaafar holds its
+position for the whole sortie) is not accepted.
+
 ### 4.3 Interlocks (must hold in every state)
 
 | ID | Rule |
@@ -135,6 +154,10 @@ Link loss is a **flag, not a state**, because behaviour depends on the state it 
 4. After recovery and sync, R02's Linux computer shuts down and raises `HALT_OK` on a GPIO.
 5. The ESP32 repeats `HALT_OK` to Jaafar over a **dock contact**, because Wi-Fi is already down,
    then releases `PWR_HOLD`.
+
+The simulation adds a `BOOT_OK` dock contact and a PREPARING timeout that ends in an orderly
+shutdown, only while Sfaroot is safely recoverable (in the bay, lock engaged; D-42, accepted for
+simulation). Physical dock contacts and their electrical specification are **unverified**.
 
 ESP32 deep sleep is a fallback option: simpler, but the standing current and the companion
 computer's rail still need switching. The batteries are never connected to each other directly;

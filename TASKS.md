@@ -28,6 +28,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-603 | Adaptive communication: token bucket, P0-P4, LOW/MEDIUM/HIGH/AUTO network simulation, edge decision engine, simulated camera frames | Owner directive 2026-12-18 (spec section 10); `docs/ADAPTIVE_COMMS.md` | Done: merged in `17a0cf2` (pull request 17, owner approval 2026-12-18) |
 | ATH-402 | Unified dashboard summary and persistent Exploration History with CSV/JSON export | Owner directive 2026-12-18 (spec sections 11-12); `docs/HISTORY.md` | Done: merged in `52ae176` (pull request 18, owner approval 2026-12-18) |
 | ATH-403 | Mission reports: deterministic JSON/CSV/HTML/PDF, English and Arabic RTL, partial reports | Owner directive 2026-12-18 (spec section 15); `docs/REPORTS.md` | Done: merged in `cdfbb6f` (pull request 19, owner approval 2026-12-18) |
+| ATH-406 | Owner decisions recorded (D-27 to D-62); D-61 cooperative sortie for every sortie (Jaafar free while the scout explores; a recall waits for Jaafar to stop); D-42 shutdown only when recoverable; ARCHITECTURE and lifecycle docs aligned | Owner decisions 2026-12-18 | In review |
 | ATH-404 | 3D view: Mode A extrusion with labelled heights, Mode B interface, WebGL viewer, GLB export | Owner directive 2026-12-18 (spec section 16); `docs/VIEW3D.md` | Done: merged in `73888ce` (pull request 20, owner approval 2026-12-18) |
 
 ## Owner and team inputs
@@ -42,10 +43,11 @@ States: Todo, Doing, In review, Done, Blocked.
 | H-06 | Decide O-03, O-07, O-08, O-09, O-13 | Firmware and purchasing | Todo |
 | H-07 | Decide O-14, development broker | ATH-201 | Done: owner chose native Mosquitto and authorised its installation, 2026-12-15 |
 | H-08 | Decide O-15, motion commands in the contract | Driving a physical Sfaroot | Todo |
-| H-09 | Review D-27 (STOP pauses a mission; manual driving needs a paused mission) | — | Todo |
-| H-10 | Review the outstanding decisions listed in `docs/reports/PENDING_DECISIONS.md` (8 proposed, 3 assumptions, 22 implementation choices); merging the code did not approve them | — | Todo |
-| H-11 | Decide whether to prepare an isolated SCTNet environment and an RGB image source (SCTNet is Blocked) | Real perception model in the loop | Todo |
-| H-10 | Review D-30 (link loss pauses a mission) and D-31 (Jaafar may send Sfaroot only STOP and mission commands) | — | Todo |
+| H-09 | Review D-27 (STOP pauses a mission; manual driving needs a paused mission) | — | Done: accepted 2026-12-18 |
+| H-10 | Review D-30 (link loss pauses a mission) and D-31 (Jaafar may send Sfaroot only STOP and mission commands) | — | Done: accepted 2026-12-18 (D-31 read with the sortie lifecycle commands) |
+| H-11 | Decide the proposed decisions D-36 to D-46 and the provisional assumptions D-49, D-50, D-55 | — | Done 2026-12-18: see `docs/reports/PENDING_DECISIONS.md` section 1 (D-39 not accepted, superseded by D-61) |
+| H-12 | Review the 22 pending implementation choices (`docs/reports/IMPLEMENTATION_CHOICES_REVIEW.md`) | — | Todo |
+| H-13 | SCTNet on the Raspberry Pi: label map, output converter and hardware inference verification (D-62) | Real perception model in the loop | Deferred to hardware integration |
 
 ## Deferred
 LoRa, UWB, mode C codec, AWS deployment, Kubernetes, battery charging in the dock.
