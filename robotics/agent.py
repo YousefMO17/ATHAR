@@ -96,6 +96,9 @@ class RobotAgent:
         self.autonomy: Autonomy | None = None  # Jaafar's LOCAL autonomy
         self.perception = None  # robotics.perception.Perception when a backend is available (ATH-601)
         self.semantic = SemanticMap(robot_id)  # tracked observations sent as sim.semantic (ATH-602)
+        self.camera_range_m = 4.0   # this robot's own camera (set by the robot process)
+        self._look: dict | None = None    # active verification of a candidate track (ATH-402)
+        self._looked: dict[str, int] = {}
         self.shaper: LinkShaper | None = None  # simulated link capacity in front of MQTT (ATH-603)
         self.edge = EdgeEngine()               # this robot's media decisions (ATH-603)
         self.media = False                     # camera frames only while a link profile is selected
@@ -317,6 +320,8 @@ class RobotAgent:
         if autonomy and autonomy.state in ("COMPLETED", "INCOMPLETE"):
             self.mission_complete_autonomy()
             return
+        if self._verify_candidates(now):
+            return  # turned to look at a possible person or hazard again
         goal = explorer.step(self.hw.read_pose(), now)
         if goal is None:
             self.hw.stop()
@@ -331,6 +336,58 @@ class RobotAgent:
             return
         linear, angular, _ = self._steer(goal, waypoint.speed_mps or self.speed)
         self.hw.set_velocity(linear, angular)
+
+    LOOK_ATTEMPTS = 2
+    LOOK_HOLD_S = 2.5   # about two camera frames once facing it
+
+    def _verify_candidates(self, now: float) -> bool:
+        """Active perception: a possible person or hazard seen fewer than 3 times is worth a second
+        look. Stop exploring, face it, watch a few frames, then carry on. True while looking."""
+        if not self.perception or not self.nav:
+            return False
+        pose = self.hw.read_pose()
+        if self._look is None:
+            for track in self.semantic.tracks:
+                if track.cls not in ("person", "hazard") or track.status != "candidate" \
+                        or self._looked.get(track.id, 0) >= self.LOOK_ATTEMPTS:
+                    continue
+                if math.dist((pose.x_m, pose.y_m), (track.x, track.y)) > self.camera_range_m \
+                        or not self._line_of_sight(pose, (track.x, track.y)):
+                    continue
+                self._looked[track.id] = self._looked.get(track.id, 0) + 1
+                self._look = {"track": track.id, "at": (track.x, track.y), "until": None}
+                self.publish_event("LOOK_AGAIN", "info", f"{self.robot_id} turns to look again at {track.id} "
+                                   f"({track.payload(self.robot_id)['label']}, seen {track.n} time(s))")
+                break
+            if self._look is None:
+                return False
+        look = self._look
+        track = next((t for t in self.semantic.tracks if t.id == look["track"]), None)
+        if track is None or track.status == "observed" or (look["until"] is not None and now >= look["until"]):
+            self._look = None
+            return False
+        error = wrap_angle(math.atan2(look["at"][1] - pose.y_m, look["at"][0] - pose.x_m) - pose.yaw_rad)
+        if abs(error) > 0.08:
+            turn = self.config.turn_rate_radps
+            self.hw.set_velocity(0.0, max(-turn, min(turn, 2.5 * error)))
+        else:
+            self.hw.stop()
+            if look["until"] is None:
+                look["until"] = now + self.LOOK_HOLD_S
+        return True
+
+    def _line_of_sight(self, pose, point) -> bool:
+        """No wall of this robot's own map between it and the point."""
+        from mapping.grid import OCCUPIED
+        g = self.nav.grid
+        n = max(2, int(math.dist((pose.x_m, pose.y_m), point) / (g.resolution * 0.5)))
+        for k in range(1, n):
+            x = pose.x_m + (point[0] - pose.x_m) * k / n
+            y = pose.y_m + (point[1] - pose.y_m) * k / n
+            r, c = g.cell(x, y)
+            if g.inside(r, c) and g.data[r, c] == OCCUPIED and math.dist((x, y), point) > 0.35:
+                return False
+        return True
 
     def _to_rendezvous(self) -> None:
         autonomy = self.autonomy
