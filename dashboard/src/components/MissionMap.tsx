@@ -302,7 +302,7 @@ export function MissionMap(props: {
             ? <path d="M0 -8L7.5 6H-7.5Z" /> : <rect x={-6} y={-6} width={12} height={12} />;
           return <g key={e.id} className={`semantic ${e.class} ${e.status} ${e.review?.verdict ?? ""}`}
             transform={`translate(${sx} ${sy})`} data-testid={`semantic-${e.id}`}>
-            {shape}<text x={10} y={4}>{e.label}{e.status === "candidate" ? "?" : ""}</text>
+            {shape}<text x={10} y={4}>{e.label}{e.status === "candidate" ? "?" : ""}{e.source === "hardware" ? " (hardware)" : ""}</text>
           </g>;
         })}
         {on("robots") && props.robots.map((robot) => robot.pose && !(robot.id === "R02" && docked) && (

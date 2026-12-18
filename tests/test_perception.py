@@ -63,7 +63,7 @@ def test_low_confidence_is_unknown_and_sctnet_never_answers(model_dir):
     assert all(d.backend == "athar-sim-classifier" for d in results)
     assert {d.cls for d in results} <= {*CLASSES, "unknown"}
     sct = backends.SCTNetBackend()
-    assert sct.status()["available"] is False and "not available" in sct.status()["reason"]
+    assert sct.status()["available"] is False and "deferred to hardware integration" in sct.status()["reason"]
     with pytest.raises(RuntimeError):
         sct.classify([odd])
 

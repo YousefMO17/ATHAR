@@ -16,7 +16,12 @@ RECENT = 40
 
 
 class Perception:
+    """Every model's output goes through `ModelOutputAdapter` (ai_interfaces, D-62): the simulated
+    classifier now, a Raspberry Pi model at hardware integration, with the same result shape."""
+
     def __init__(self, backend, robot_id: str):
+        from ai_interfaces.perception import ModelOutputAdapter
+        self.adapter = ModelOutputAdapter()
         self.backend = backend
         self.robot_id = robot_id
         self.frames = 0
@@ -26,15 +31,25 @@ class Perception:
         self.error: str | None = None
 
     def process(self, pose, blobs: list[dict], sim_time_s: float) -> list[dict]:
-        """Classify one frame; returns the detections worth reporting (not backgrounds)."""
+        """Classify one simulated camera frame; returns the detections worth reporting (not backgrounds)."""
+        try:
+            document = self.backend.model_output(blobs, sim_time_s)
+        except Exception as error:  # noqa: BLE001 - a failing backend is reported, never replaced
+            self.frames += 1
+            self.error = str(error)[:200]
+            return []
+        return self.process_model_output(pose, document, sim_time_s)
+
+    def process_model_output(self, pose, document: dict, sim_time_s: float) -> list[dict]:
+        """One frame of any model's `athar-model-detections-1` output (simulated or hardware)."""
         self.frames += 1
         try:
-            results = self.backend.classify(blobs)
-        except Exception as error:  # noqa: BLE001 - a failing backend is reported, never replaced
+            results = self.adapter.convert(document)
+        except Exception as error:  # noqa: BLE001 - invalid model output is reported, never guessed
             self.error = str(error)[:200]
             return []
         out = []
-        for blob, det in zip(blobs, results):
+        for blob, det in results:
             self.by_class[det.cls] = self.by_class.get(det.cls, 0) + 1
             if det.cls == "background":
                 continue
@@ -42,6 +57,7 @@ class Perception:
             r = blob["range_m"]
             observation = {
                 "class": det.cls, "confidence": det.confidence, "backend": det.backend,
+                "source": det.source, "model_version": det.model_version,
                 "x_m": round(pose.x_m + r * math.cos(a), 3), "y_m": round(pose.y_m + r * math.sin(a), 3),
                 "range_m": round(r, 3), "bearing_rad": round(blob["bearing_rad"], 4),
                 "size_m": round(2 * r * math.tan(blob["width_rad"] / 2), 3), "sim_time_s": round(sim_time_s, 3),

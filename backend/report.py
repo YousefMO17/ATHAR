@@ -38,7 +38,7 @@ TEXT = {
         "decisions": "Jaafar's decisions", "time": "Time", "decision": "Decision",
         "rendezvous": "Rendezvous", "version": "version",
         "semantic": "Semantic observations", "entry": "Entry", "status": "Status", "position": "Position",
-        "observers": "Observed by", "persons": "Possible persons", "confirmed": "Confirmed victims (by an operator)",
+        "observers": "Observed by", "source": "Source", "persons": "Possible persons", "confirmed": "Confirmed victims (by an operator)",
         "rejected": "Rejected by an operator", "none": "none", "unavailable": "unavailable",
         "discovered": "Discovered map (both robots)", "limits": "Limits",
         "limits_text": ["Known poses: no localisation error and no SLAM.",
@@ -61,7 +61,7 @@ TEXT = {
         "decisions": "قرارات جعفر", "time": "الوقت", "decision": "القرار",
         "rendezvous": "نقطة الالتقاء", "version": "الإصدار",
         "semantic": "الملاحظات الدلالية", "entry": "العنصر", "status": "الحالة", "position": "الموقع",
-        "observers": "رصده", "persons": "أشخاص محتملون", "confirmed": "ضحايا مؤكدون (بواسطة المشغّل)",
+        "observers": "رصده", "source": "المصدر", "persons": "أشخاص محتملون", "confirmed": "ضحايا مؤكدون (بواسطة المشغّل)",
         "rejected": "مرفوض بواسطة المشغّل", "none": "لا يوجد", "unavailable": "غير متاح",
         "discovered": "الخريطة المكتشفة (الروبوتان)", "limits": "الحدود",
         "limits_text": ["المواقع معروفة بدقة: لا يوجد خطأ تموضع ولا SLAM.",
@@ -71,7 +71,7 @@ TEXT = {
         "known": "خريطة معروفة", "unknown": "بيئة غير معروفة", "comma": "، ",
         "terms": {"possible person": "شخص محتمل", "possible hazard": "خطر محتمل", "object": "جسم",
                   "confirmed victim (operator)": "ضحية مؤكدة (بواسطة المشغّل)", "rejected by operator": "مرفوض بواسطة المشغّل",
-                  "observed": "مرصود", "candidate": "مرشّح"},
+                  "observed": "مرصود", "candidate": "مرشّح", "simulated": "محاكاة", "hardware": "عتاد"},
         "log_note": "أسباب القرارات مكتوبة بالإنجليزية كما سجّلها الروبوت.",
     },
 }
@@ -108,9 +108,9 @@ def to_csv(report: dict) -> bytes:
     w.writerow(CSV_FIELDS)
     w.writerow(["" if report.get(f) is None else report.get(f) for f in CSV_FIELDS])
     w.writerow([])
-    w.writerow(["entry_id", "class", "label", "status", "x_m", "y_m", "observers"])
+    w.writerow(["entry_id", "class", "label", "status", "source", "x_m", "y_m", "observers"])
     for e in report["semantic_entries"]:
-        w.writerow([e.get("id"), e.get("class"), e.get("label"), e.get("status"), e.get("x_m"), e.get("y_m"),
+        w.writerow([e.get("id"), e.get("class"), e.get("label"), e.get("status"), e.get("source", "simulated"), e.get("x_m"), e.get("y_m"),
                     "; ".join(e.get("observers") or [])])
     return ("\ufeff" + out.getvalue()).encode("utf-8")  # BOM: Excel opens Arabic and UTF-8 correctly
 
@@ -147,8 +147,9 @@ def to_html(report: dict, lang: str, map_png: bytes | None = None) -> str:
         or f"<tr><td colspan=3>{t['none']}</td></tr>"
     term = lambda s: t["terms"].get(s, s)
     semantic = "".join(f"<tr><td><bdi>{e(term(s['label']))}</bdi></td><td><bdi>{e(term(s['status']))}</bdi></td>"
-                       f"<td><bdi dir=\"ltr\">({s['x_m']}, {s['y_m']}) m</bdi></td><td><bdi>{e(', '.join(s['observers']))}</bdi></td></tr>"
-                       for s in report["semantic_entries"]) or f"<tr><td colspan=4>{t['none']}</td></tr>"
+                       f"<td><bdi dir=\"ltr\">({s['x_m']}, {s['y_m']}) m</bdi></td><td><bdi>{e(', '.join(s['observers']))}</bdi></td>"
+                       f"<td><bdi>{e(term(s.get('source', 'simulated')))}</bdi></td></tr>"
+                       for s in report["semantic_entries"]) or f"<tr><td colspan=5>{t['none']}</td></tr>"
     picture = (f'<h2>{e(t["discovered"])}</h2><img class="map" alt="{e(t["discovered"])}" '
                f'src="data:image/png;base64,{base64.b64encode(map_png).decode()}">') if map_png else ""
     limits = "".join(f"<li>{e(x)}</li>" for x in t["limits_text"])
@@ -176,7 +177,7 @@ img.map {{ max-width: 100%; max-height: 420px; border: 1px solid #ccc; image-ren
 <h2>{e(t['semantic'])}</h2>
 <p>{e(t['persons'])}: <bdi>{e(_v(report.get('possible_persons'), t))}</bdi> · {e(t['confirmed'])}: <bdi>{e(_v(report.get('confirmed_victims'), t))}</bdi>
  · {e(t['rejected'])}: <bdi>{e(_v(report.get('rejected'), t))}</bdi></p>
-<table><tr><th>{e(t['entry'])}</th><th>{e(t['status'])}</th><th>{e(t['position'])}</th><th>{e(t['observers'])}</th></tr>{semantic}</table>
+<table><tr><th>{e(t['entry'])}</th><th>{e(t['status'])}</th><th>{e(t['position'])}</th><th>{e(t['observers'])}</th><th>{e(t['source'])}</th></tr>{semantic}</table>
 <h2>{e(t['limits'])}</h2><ul>{limits}</ul>
 </body></html>
 """

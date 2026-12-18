@@ -28,6 +28,7 @@ EXPECTED_ERROR = {
     "autonomy_from_r02": "'R01' was expected",
     "semantic_confirmed_victim_from_robot": "'victim' is not one of",
     "frame_from_gs": "'GS' is not one of ['R01', 'R02']",
+    "semantic_without_source": "'source' is a required property",
     "frame_png": "'jpeg-base64' was expected",
     "store_ack_empty": "should be non-empty",
     "sync_chunk_from_r01": "sender_id: 'R02' was expected",

@@ -321,6 +321,8 @@ export interface ExplorationView {
  *  until an operator reviews it. */
 export interface SemanticEntry {
   id: string; class: "person" | "hazard" | "object"; label: string; status: "candidate" | "observed";
+  /** Where the perception came from (D-62): ATHAR's simulated classifier or a model on the robot's hardware. */
+  source: "simulated" | "hardware";
   x_m: number; y_m: number; tracks: string[]; observers: RobotId[]; observations: number;
   review: { verdict: "confirmed" | "rejected"; at: string; by: string } | null;
 }

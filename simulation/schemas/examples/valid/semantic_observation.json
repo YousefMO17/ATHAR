@@ -1,5 +1,5 @@
 {
-  "schema_version": "sim-1.8",
+  "schema_version": "sim-1.9",
   "msg_id": "00000000-0000-4000-8000-000000000521",
   "type": "sim.semantic",
   "sender_id": "R02",
@@ -31,6 +31,8 @@
     "best_confidence": 0.93,
     "first_seen_s": 80.0,
     "last_seen_s": 88.0,
-    "backend": "athar-sim-classifier"
+    "backend": "athar-sim-classifier",
+    "source": "simulated",
+    "model_version": "sim-classifier-1"
   }
 }

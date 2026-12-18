@@ -45,10 +45,10 @@ class SemanticView:
         for t in sorted(self.tracks.values(), key=lambda t: t["track_id"]):
             if t["class"] == "unknown":
                 continue
-            home = next((e for e in entries if e["class"] == t["class"]
+            home = next((e for e in entries if e["class"] == t["class"] and e["source"] == t["source"]
                          and math.dist((e["x_m"], e["y_m"]), (t["x_m"], t["y_m"])) <= FUSE_M), None)
             if home is None:
-                home = {"id": f"S-{t['track_id']}", "class": t["class"], "x_m": t["x_m"], "y_m": t["y_m"],
+                home = {"id": f"S-{t['track_id']}", "class": t["class"], "source": t["source"], "x_m": t["x_m"], "y_m": t["y_m"],
                         "tracks": [], "observers": [], "observations": 0, "status": "candidate"}
                 entries.append(home)
             n0, n = home["observations"], t["observations"]
@@ -82,8 +82,9 @@ class SemanticView:
         return next(e for e in self.fused() if e["id"] == entry_id)
 
     def evaluation(self) -> dict:
-        """Observed entries against the simulator's entities (engineer only)."""
-        entries = [e for e in self.fused() if e["status"] == "observed"]
+        """Observed simulated entries against the simulator's entities (engineer only). Hardware
+        observations have no ground truth here and are never counted."""
+        entries = [e for e in self.fused() if e["status"] == "observed" and e["source"] == "simulated"]
         truth = [(e, class_of(e.kind)) for e in self.entities]
         matched_truth, correct, wrong_class, false_pos = set(), 0, 0, 0
         for entry in entries:
