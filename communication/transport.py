@@ -1,10 +1,10 @@
 """Transport interface used by robots and by ATHAR Core.
 
-Nothing above this file knows how bytes travel. ATH-101 provides `ipc.py`; the MQTT task adds an
-adapter with the same four operations and a `name` of its own.
+Nothing above this file knows how bytes travel: `ipc.py` (local queues, ATH-101) and `mqtt.py`
+(Mosquitto, ATH-201) implement the same operations.
 """
 from abc import ABC, abstractmethod
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 
 @dataclass
@@ -14,6 +14,11 @@ class TransportStatus:
     sent: int = 0
     received: int = 0
     dropped: int = 0
+    duplicates: int = 0
+    reconnects: int = 0
+    # Messages received per sending identity. MQTT fills it; IPC has one peer and leaves it empty.
+    received_by_sender: dict = field(default_factory=dict)
+    detail: str = ""
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -31,11 +36,15 @@ class Transport(ABC):
     def stop(self) -> None: ...
 
     @abstractmethod
-    def publish(self, topic: str, payload: bytes, *, droppable: bool = False) -> bool:
+    def publish(self, topic: str, payload: bytes, *, droppable: bool = False,
+                expiry_s: float | None = None, retain: bool = False) -> bool:
         """Queue one message. Returns False if it was not handed over.
 
         `droppable` marks latest-only telemetry, which may be discarded when the queue is full
-        instead of blocking the sender.
+        instead of blocking the sender. `expiry_s` asks the transport to discard the message if it
+        cannot be delivered in time (MQTT v5 message expiry); the application still checks
+        `ttl_ms` itself. `retain` keeps the last value on the broker; never used for commands.
+        Returning True means handed to the transport, never that the receiver acted on it.
         """
 
     @abstractmethod

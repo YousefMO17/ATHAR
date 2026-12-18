@@ -105,6 +105,11 @@ def start(open_browser: bool) -> None:
         time.sleep(0.2)
         health = running_instance(base)
     say(f"ATHAR is ready at {base}")
+    broker = health.get("broker") if health else None
+    if health and health.get("transport") == "mqtt":
+        say(f"Robots communicate over MQTT through ATHAR's broker at {broker['host']}:{broker['port']}.")
+    elif broker:
+        say(f"MQTT is not available ({broker['detail']}); the robots use local IPC. See MQTT Broker.")
     if open_browser:
         webbrowser.open(base)
 

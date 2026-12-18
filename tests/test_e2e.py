@@ -25,12 +25,16 @@ def launcher(env, *arguments):
                           env=env, capture_output=True, text=True, timeout=90)
 
 
-@pytest.fixture(scope="module")
-def running(tmp_path_factory):
+def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    env = {**os.environ, "ATHAR_PORT": str(port),
+        return probe.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def running(tmp_path_factory):
+    port = free_port()
+    env = {**os.environ, "ATHAR_PORT": str(port), "ATHAR_BROKER_PORT": str(free_port()),
            "ATHAR_DATA_DIR": str(tmp_path_factory.mktemp("athar"))}
     started = launcher(env, "start", "--no-browser")
     assert started.returncode == 0, started.stderr
@@ -227,8 +231,8 @@ def test_waypoint_missions_from_the_map(page):
     assert order_reached(robot(page, "R02")["mission"]) == ["S1", "S2", "S3"]
     final = robot(page, "R01")["pose"]
     assert abs(final["x_m"] - jaafar["J4"][0]) < 0.06 and abs(final["y_m"] - jaafar["J4"][1]) < 0.06
-    for waypoint_id in jaafar:
-        assert page.get_by_test_id(f"waypoint-{waypoint_id}").get_attribute("data-status") == "reached"
+    for waypoint_id in jaafar:  # the page shows the last mission report a moment after the API has it
+        until(lambda: page.get_by_test_id(f"waypoint-{waypoint_id}").get_attribute("data-status") == "reached", timeout_s=5)
     page.get_by_test_id("finished-mission").get_by_text("5 of 5 reached").wait_for()
     shot(page, "waypoint-mission-complete")
     page.get_by_role("button", name="Clear completed mission").click()
@@ -291,8 +295,35 @@ def test_message_inspector_shows_real_traffic(page):
     page.get_by_role("button", name="Open").first.click()
     body = page.locator("pre").inner_text()
     assert '"type": "sim.command"' in body and '"source": "simulated"' in body
-    assert page.get_by_text("local-ipc").count() > 0
+    assert page.get_by_text("mqtt").count() > 0
     shot(page, "message-inspector")
+
+
+def test_communication_lab_and_broker_over_real_mqtt(page):
+    """Real requests between three independent MQTT clients through ATHAR's own Mosquitto."""
+    network = api(page, "/network")
+    assert network["active"] == "mqtt" and network["broker"]["state"] == "running", network["broker"]
+    open_page(page, "Communication Lab")
+    page.get_by_label("Sender").select_option("R01")
+    page.get_by_label("Receiver").select_option("R02")
+    page.get_by_role("button", name="Send", exact=True).click()
+    page.get_by_label("Sender").select_option("GS")
+    page.get_by_label("Receiver").select_option("R01")
+    page.get_by_label("Request type").select_option("position")
+    page.get_by_role("button", name="Send", exact=True).click()
+    until(lambda: [e["outcome"] for e in api(page, "/network")["lab"]][-2:] == ["answered", "answered"])
+    assert all(e["rtt_ms"] > 0 for e in api(page, "/network")["lab"])
+    page.locator("[data-outcome=answered]").first.wait_for()
+    page.get_by_role("button", name="Assign 3 waypoints to Sfaroot").click()
+    until(lambda: (robot(page, "R02")["mission"] or {}).get("state") in ("RUNNING", "COMPLETED"))
+    assert [m for m in api(page, "/messages?limit=2000") if m["direction"] == "peer" and m["type"] == "sim.command"]
+    shot(page, "communication-lab")
+    open_page(page, "MQTT Broker")
+    for identity in ("GS", "R01", "R02"):
+        page.get_by_test_id(f"client-{identity}").get_by_text("Connected").wait_for()
+    shot(page, "mqtt-broker")
+    post(page, "/commands", {"robot_id": "R02", "name": "MISSION_CANCEL",
+                              "params": {"plan_id": robot(page, "R02")["mission"]["plan_id"]}})
 
 
 def test_physical_modes_cannot_be_started(page):
@@ -324,7 +355,7 @@ def test_a_crashed_robot_is_visible_and_can_be_restarted(page):
 def test_layout_has_no_horizontal_overflow(page):
     for width, height in ((1366, 768), (1920, 1080)):
         page.set_viewport_size({"width": width, "height": height})
-        for link in page.get_by_role("navigation").get_by_role("link").all()[1:9]:
+        for link in page.get_by_role("navigation").get_by_role("link").all()[1:11]:
             link.click()
             page.wait_for_timeout(150)
             wide = page.evaluate("""() => { const m = document.querySelector('main');

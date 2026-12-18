@@ -162,9 +162,13 @@ history.
 
 Contract v1.0 is **unchanged**. It carries goals such as `ASSIGN_ZONE`, so it cannot express four
 things ATH-101 needs. They live in a separate schema, `simulation/schemas/athar-sim-v1.schema.json`,
-with the same envelope, `schema_version` `sim-1.1` and `source` fixed to `simulated`. Examples are in
-`simulation/schemas/examples/`. Version 1.1 (ATH-105) only adds: the `MISSION_*` commands, the
-`sim.mission` report and the `mission` movement. Details: [WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md).
+with the same envelope, `schema_version` `sim-1.2` and `source` fixed to `simulated`. Examples are in
+`simulation/schemas/examples/`. Version 1.1 (ATH-105) added the `MISSION_*` commands, the
+`sim.mission` report and the `mission` movement ([WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md)). Version
+1.2 (ATH-201) adds `sim.presence` (retained online/offline, also the MQTT last will) and the
+Communication Lab messages `sim.lab.request`, `sim.lab.response` and `sim.lab.result`
+([MQTT](MQTT.md) sections 4 and 6). Over MQTT, R01 may send R02 `STOP` and the `MISSION_START`,
+`MISSION_PAUSE`, `MISSION_RESUME` and `MISSION_CANCEL` commands; R02 refuses everything else from R01.
 
 | Needed | Used now | Proposed for v1 later |
 |---|---|---|
@@ -173,6 +177,7 @@ with the same envelope, `schema_version` `sim-1.1` and `source` fixed to `simula
 | A command stopped or replaced | Ack status `cancelled`, reasons `stopped`, `superseded` | Add to `command.ack` |
 | Odometer, movement, target | `sim.status` | New type `telemetry.motion` |
 | Ordered waypoint missions | `sim.command` `MISSION_*`, `sim.mission` | New `MISSION_*` commands and a `mission.status` type, or `ASSIGN_ZONE` with waypoints |
+| Client presence and link tests | `sim.presence`, `sim.lab.*` | Presence as a v1 type; link tests may stay tooling only |
 
 `STOP` and `DISABLE_MOTORS` already use the v1 `command`. Two v1 fields need care when read from the
 simulator: `localization_confidence` is 1 because the true pose is known, and `voltage_v` is a

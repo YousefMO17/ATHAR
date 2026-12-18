@@ -1,4 +1,4 @@
-"""Checks the simulator extension schema (sim-1.1) against its valid and invalid examples."""
+"""Checks the simulator extension schema (sim-1.2) against its valid and invalid examples."""
 import json
 from pathlib import Path
 
@@ -13,6 +13,9 @@ INVALID = sorted((EXAMPLES / "invalid").glob("*.json"))
 
 # Where each invalid example must fail, so it cannot be "rejected" for an unrelated reason.
 EXPECTED_ERROR = {
+    "lab_request_unknown_kind": "'reboot' is not one of",
+    "lab_result_from_gs": "'GS' is not one of ['R01', 'R02']",
+    "lab_result_negative_rtt": "less than the minimum of 0",
     "mission_report_from_gs": "'GS' is not one of ['R01', 'R02']",
     "mission_unknown_state": "payload/mission",
     "old_sim_version": "unknown schema_version 'sim-1.0'",

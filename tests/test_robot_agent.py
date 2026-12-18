@@ -22,7 +22,7 @@ class MemoryTransport(Transport):
     def start(self): ...
     def stop(self): ...
 
-    def publish(self, topic, payload, *, droppable=False):
+    def publish(self, topic, payload, *, droppable=False, **_):
         self.sent.append(json.loads(payload))
         return True
 

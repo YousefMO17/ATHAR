@@ -40,5 +40,49 @@ jobs:
           npm test
           npm run build
       - run: python -m pip install -r requirements-dev.txt
+      # The MQTT tests run against a real Eclipse Mosquitto (ATH-201). ATHAR starts its own
+      # instance on a free loopback port; the service the packages install is not used.
+      - name: Install Mosquitto (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mosquitto mosquitto-clients
+          sudo systemctl stop mosquitto || true
+          test -x /usr/sbin/mosquitto
+      # Ubuntu 26.04 confines /usr/sbin/mosquitto with an AppArmor profile that may only read its
+      # usual folders. AppArmor stays on; one local rule lets it READ the test brokers' files only.
+      - name: Let the Mosquitto AppArmor profile read the test folder (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          profile=$(sudo grep -l -E "^[[:space:]]*profile mosquitto([[:space:]]|$)" /etc/apparmor.d/* 2>/dev/null | head -n 1 || true)
+          if [ -n "$profile" ]; then
+            echo "${{ runner.temp }}/pytest/** r," | sudo tee /etc/apparmor.d/local/mosquitto
+            sudo apparmor_parser -r "$profile"
+            grep -n "local/mosquitto" "$profile" || echo "warning: $profile does not include local/mosquitto"
+          else
+            echo "no mosquitto AppArmor profile on this runner"
+          fi
+      # The official installer, pinned by SHA-256: mosquitto.org publishes no checksum or signature
+      # for it, so the hash recorded when the owner's copy was installed is the reference.
+      - name: Install Mosquitto (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\mosquitto-2.1.4-install-windows-x64.exe"
+          Invoke-WebRequest https://mosquitto.org/files/binary/win64/mosquitto-2.1.4-install-windows-x64.exe -OutFile $file
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+          if ($hash -ne "034017C8F8E3B5B86BDBD971F6C5184370311058E4DE7B96A0F10204BBB9E7C8") { throw "unexpected installer hash $hash" }
+          Start-Process $file -ArgumentList "/S" -Wait
+          if (-not (Test-Path "C:\Program Files\mosquitto\mosquitto.exe")) { throw "Mosquitto was not installed" }
       # Includes the browser tests: both runner images ship with Google Chrome.
-      - run: python -m pytest -v
+      # Temporary files under the runner's work folder rather than /tmp.
+      - run: python -m pytest -v --basetemp="${{ runner.temp }}/pytest"
+        env:
+          ATHAR_REQUIRE_MOSQUITTO: "1"
+      # If the broker could not start on Ubuntu, show whether AppArmor refused it (read-only checks).
+      - name: Broker diagnostics (Ubuntu, on failure)
+        if: failure() && runner.os == 'Linux'
+        run: |
+          sudo aa-status 2>/dev/null | grep -i mosquitto || echo "no AppArmor profile mentions mosquitto"
+          sudo dmesg 2>/dev/null | grep -i -E "apparmor.*(denied|mosquitto)" | tail -n 20 || true
+          ls -l /etc/apparmor.d | grep -i mosquitto || true

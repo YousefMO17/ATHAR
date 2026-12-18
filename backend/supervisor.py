@@ -4,6 +4,8 @@ import multiprocessing as mp
 import time
 
 from communication.ipc import QueueTransport, queue_pair
+from communication.mqtt import MqttSettings
+from communication.transport import Transport
 from simulation.config import ROBOTS
 from simulation.robot_process import run
 
@@ -25,7 +27,7 @@ class RobotRuntime:
         self.exit_code: int | None = None
         self.restarts = 0
         self.process: mp.Process | None = None
-        self.transport: QueueTransport | None = None
+        self.transport: Transport | None = None  # Core's endpoint for this robot
         self.info: dict = {}
         self._control = None
 
@@ -33,11 +35,16 @@ class RobotRuntime:
     def running(self) -> bool:
         return self.status == "running"
 
-    def start(self, mission_id: str) -> None:
+    def start(self, mission_id: str, mqtt: tuple[Transport, MqttSettings] | None = None) -> None:
+        """Local IPC by default. With `mqtt`, the robot process opens its own MQTT client from the
+        settings, and Core reads this robot's messages through the given endpoint."""
         if self.running:
             raise RuntimeError(f"{self.robot_id} already has an active runtime")
         ctx = mp.get_context("spawn")  # same behaviour on Windows and Linux
-        self.transport, robot_side = queue_pair(ctx, QUEUE_SIZE)
+        if mqtt:
+            self.transport, robot_side = mqtt
+        else:
+            self.transport, robot_side = queue_pair(ctx, QUEUE_SIZE)
         self._control, robot_control = ctx.Pipe()
         self.process = ctx.Process(target=run, name=f"athar-{self.robot_id}", daemon=True,
                                    args=(self.robot_id, mission_id, robot_side, robot_control))
@@ -101,7 +108,8 @@ class RobotRuntime:
             self.process.terminate()
             self.process.join(2)
         self._control.close()
-        self.transport.close()
+        if isinstance(self.transport, QueueTransport):
+            self.transport.close()
 
 
 class Supervisor:

@@ -36,7 +36,7 @@ a { color: inherit; }
 .clock, dd, td, time, .battery b, .progress, code { font-variant-numeric: tabular-nums; }
 
 /* ---- controls ---- */
-button, .button, input, select {
+button, .button, input, select, textarea {
   font: inherit; color: var(--text); background: #18263a; border: 1px solid #304562; border-radius: 6px;
   padding: 6px 12px; min-height: 34px;
 }
@@ -312,6 +312,19 @@ button.link { background: none; border: none; padding: 0; min-height: 0; color: 
 .stack { display: grid; gap: 12px; }
 .stack .values { grid-template-columns: 1fr 1fr; }
 .settings { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+
+/* ---- Communication Lab and broker (ATH-201) ---- */
+.comm, .broker { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.comm > .banner, .broker > .banner { grid-column: 1 / -1; margin: 0; }
+.lab-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+.lab-form .wide { grid-column: 1 / -1; }
+.lab-form button { justify-self: start; }
+.lab-form .note { grid-column: 1 / -1; margin: 0; }
+.lab-log td.mono, td.mono, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.assign { display: grid; grid-template-columns: minmax(220px, 1fr) auto minmax(0, 1.4fr); gap: 12px; align-items: start; }
+.assign textarea { width: 100%; resize: vertical; font-family: ui-monospace, Consolas, monospace; }
+.assign button { margin-top: 22px; }
+.assign .values { grid-column: 1 / -1; }
 .modes { grid-column: 1 / -1; }
 .mode-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .mode-list article { border: 1px solid var(--line); border-radius: 6px; padding: 12px; display: grid; gap: 8px; align-content: start; justify-items: start; }
@@ -334,7 +347,8 @@ button.link { background: none; border: none; padding: 0; min-height: 0; color: 
 @media (max-width: 1100px) {
   .shell { grid-template-columns: 170px minmax(0, 1fr); }
   .brand small, .mode, .health { display: none; }
-  .cards, .overview, .lab, .telemetry, .diagnostics, .settings { grid-template-columns: minmax(0, 1fr); }
+  .cards, .overview, .lab, .telemetry, .diagnostics, .settings, .comm, .broker { grid-template-columns: minmax(0, 1fr); }
+  .assign { grid-template-columns: 1fr; }
   .charts, .mode-list { grid-template-columns: 1fr 1fr; }
   .recording { grid-template-columns: 1fr; }
 }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:athar:sim-message:1.1",
-  "title": "ATHAR simulator message extension v1.1",
-  "description": "Local to the simulator. Same envelope as athar-message-v1; adds manual motion, go-to, waypoint missions and odometry, which v1 cannot express. Not a cross-device contract until O-15 is decided. 1.1 adds the MISSION_* commands, the sim.mission message and the 'mission' movement.",
+  "$id": "urn:athar:sim-message:1.2",
+  "title": "ATHAR simulator message extension v1.2",
+  "description": "Local to the simulator. Same envelope as athar-message-v1; adds manual motion, go-to, waypoint missions and odometry, which v1 cannot express. Not a cross-device contract until O-15 is decided. 1.1 adds the MISSION_* commands, the sim.mission message and the 'mission' movement. 1.2 adds sim.presence and the Communication Lab messages (sim.lab.request, sim.lab.response, sim.lab.result).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,7 +24,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "sim-1.1"
+      "const": "sim-1.2"
     },
     "msg_id": {
       "$ref": "#/$defs/uuid"
@@ -34,7 +34,11 @@
         "sim.command",
         "sim.command.ack",
         "sim.status",
-        "sim.mission"
+        "sim.mission",
+        "sim.presence",
+        "sim.lab.request",
+        "sim.lab.response",
+        "sim.lab.result"
       ]
     },
     "sender_id": {
@@ -175,6 +179,97 @@
           },
           "payload": {
             "$ref": "#/$defs/mission_report"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.presence"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sender_id": {
+            "enum": [
+              "R01",
+              "R02",
+              "GS"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/presence"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.lab.request"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sender_id": {
+            "enum": [
+              "R01",
+              "R02",
+              "GS"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/lab_request"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.lab.response"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sender_id": {
+            "enum": [
+              "R01",
+              "R02",
+              "GS"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/lab_response"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.lab.result"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sender_id": {
+            "enum": [
+              "R01",
+              "R02"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/lab_result"
           }
         }
       }
@@ -801,6 +896,151 @@
               }
             }
           ]
+        }
+      }
+    },
+    "lab_kind": {
+      "enum": [
+        "ping",
+        "status",
+        "position",
+        "battery",
+        "notify"
+      ]
+    },
+    "presence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "online",
+        "client_id",
+        "reason"
+      ],
+      "properties": {
+        "online": {
+          "type": "boolean"
+        },
+        "client_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "lab_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "to",
+        "kind"
+      ],
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "to": {
+          "enum": [
+            "R01",
+            "R02",
+            "GS"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/lab_kind"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "lab_response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "to",
+        "kind",
+        "ok",
+        "reason",
+        "data"
+      ],
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "to": {
+          "enum": [
+            "R01",
+            "R02",
+            "GS"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/lab_kind"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "data": {
+          "type": "object",
+          "maxProperties": 20
+        }
+      }
+    },
+    "lab_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "to",
+        "kind",
+        "outcome",
+        "rtt_ms"
+      ],
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "to": {
+          "enum": [
+            "R01",
+            "R02",
+            "GS"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/lab_kind"
+        },
+        "outcome": {
+          "enum": [
+            "answered",
+            "refused",
+            "timeout",
+            "not_sent"
+          ]
+        },
+        "rtt_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 200
         }
       }
     }

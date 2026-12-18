@@ -14,8 +14,8 @@ States: Todo, Doing, In review, Done, Blocked.
 | ATH-004 | Task-based, software-first policy | No day-based schedule left in living documents; decisions recorded; tests still pass | Done: merged in `d75a04c` |
 | ATH-002 | CI running the contract tests | Green on clean Windows and Ubuntu runners; red on a broken test | Done: merged in `485735e` |
 | ATH-101 | Interactive two-robot simulator and command center, desktop shortcut | Assignment section 34; `docs/SIMULATOR_AND_DASHBOARD.md` | Done: merged in `581e433` |
-| ATH-105 | Multi-waypoint mission planning and execution | Milestone section 3 and tests 1-16; `docs/WAYPOINT_MISSIONS.md` | In review |
-| ATH-201 | MQTT with Mosquitto, Communication Lab, robot coordination, broker page | Milestone sections 4-7, 10, 12; tests 17-35 | Todo (assigned, after ATH-105) |
+| ATH-105 | Multi-waypoint mission planning and execution | Milestone section 3 and tests 1-16; `docs/WAYPOINT_MISSIONS.md` | In review (pull request 6) |
+| ATH-201 | MQTT with Mosquitto, Communication Lab, robot coordination, broker page | Milestone sections 4-7, 10, 12; tests 17-35; `docs/MQTT.md` | In review |
 | ATH-103 | Network monitoring and network fault lab | Milestone sections 8, 9, 15; tests 36-46 | Todo (assigned, after ATH-201) |
 
 ## Owner and team inputs
@@ -31,6 +31,7 @@ States: Todo, Doing, In review, Done, Blocked.
 | H-07 | Decide O-14, development broker | ATH-201 | Done: owner chose native Mosquitto and authorised its installation, 2026-12-15 |
 | H-08 | Decide O-15, motion commands in the contract | Driving a physical Sfaroot | Todo |
 | H-09 | Review D-27 (STOP pauses a mission; manual driving needs a paused mission) | — | Todo |
+| H-10 | Review D-30 (link loss pauses a mission) and D-31 (Jaafar may send Sfaroot only STOP and mission commands) | — | Todo |
 
 ## Deferred
 LoRa, UWB, mode C codec, AWS deployment, Kubernetes, battery charging in the dock.

@@ -5,6 +5,7 @@ it does not know whether the body is simulated or whether messages travel over I
 """
 import json
 import math
+import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -21,6 +22,10 @@ READY_AT_S = 1.0
 STATE_PERIOD_S = 5.0
 MISSION_PERIOD_S = 1.0
 STOPS = ("STOP", "DISABLE_MOTORS")
+LAB_TIMEOUT_S = 3.0
+COMMAND_TTL_MS = 2000
+# What another robot may ask of this one: assignment control only, never direct driving.
+PEER_COMMANDS = {"STOP", "MISSION_START", "MISSION_PAUSE", "MISSION_RESUME", "MISSION_CANCEL"}
 REMEMBERED_COMMANDS = 500
 EPS = 1e-9
 
@@ -54,7 +59,12 @@ class RobotAgent:
         self.mission: WaypointMission | None = None  # never driven at the same time as `active`
         self._mission_seen: tuple[str, str] | None = None
         self._booted_at: float | None = None
-        self._last_seq = -1
+        self._last_seq: dict[str, int] = {}  # per command stream: GS and R01 count separately
+        self.peers: dict[str, dict] = {}  # what this robot has heard from others on the network
+        self.link_lost = False
+        self._lab: dict[str, dict] = {}  # requests this robot sent and still waits for
+        self._answered: OrderedDict[str, None] = OrderedDict()
+        self.assignment: dict | None = None  # scout assignment sent by this robot (R01)
         self._acks: OrderedDict[str, tuple[str, dict]] = OrderedDict()
         self._low_battery = False
         self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0, "mission": 0.0}
@@ -82,7 +92,7 @@ class RobotAgent:
     def start(self, now: float, *, boot: bool, reason: str) -> None:
         """Begin a communication session. `boot=False` starts directly in READY."""
         self.now = now
-        self._last_seq = -1
+        self._last_seq = {}
         self._due = dict.fromkeys(self._due, now)
         if boot:
             self._booted_at = now
@@ -215,6 +225,7 @@ class RobotAgent:
             self.publish_event("INVALID_MESSAGE", "warning", errors[0][:200])
             return
         if message["type"] not in ("command", "sim.command"):
+            self._observe(message)
             return
         kind, name = message["type"], payload["name"]
         if command_id in self._acks:
@@ -231,7 +242,8 @@ class RobotAgent:
         if reason:
             self._ack(kind, command_id, "rejected", reason, detail)
             return
-        self._last_seq = max(self._last_seq, message["seq"])
+        stream = message["stream_id"]
+        self._last_seq[stream] = max(self._last_seq.get(stream, -1), message["seq"])
         self._ack(kind, command_id, "accepted")
         if name.startswith("MISSION_"):
             self._ack(kind, command_id, "completed")
@@ -245,12 +257,17 @@ class RobotAgent:
         name, params = payload["name"], payload["params"]
         if payload["target"] != self.robot_id:
             return "invalid", f"addressed to {payload['target']}"
+        if message["sender_id"] not in ("GS", "R01") or message["sender_id"] == self.robot_id:
+            return "unauthorized", f"{message['sender_id']} may not command {self.robot_id}"
+        if message["sender_id"] != "GS" and name not in PEER_COMMANDS:
+            return "unauthorized", f"{message['sender_id']} may assign missions, not send {name}"
         if is_stop:
             return None, ""
         if message["session_id"] != self.builder.session_id:
             return "wrong_session", "session is not the current one"
-        if message["seq"] <= self._last_seq:
-            return "out_of_order", f"seq {message['seq']} after {self._last_seq}"
+        last = self._last_seq.get(message["stream_id"], -1)
+        if message["seq"] <= last:
+            return "out_of_order", f"seq {message['seq']} after {last}"
         if message["time_basis"] != "synced":
             return "clock_unsynced", "sender clock is not synchronised"
         age_ms = (datetime.now(timezone.utc) - parse_ts(message["ts"])).total_seconds() * 1000
@@ -370,6 +387,145 @@ class RobotAgent:
         self._ack(done["kind"], done["command_id"], status, reason, detail)
         self.publish_motion()
 
+    # ---- the network: peers, Communication Lab, assignments (ATH-201) -------------
+    def link_changed(self, connected: bool) -> None:
+        """The robot's own connection to the broker. Losing it stops motion that needs an operator.
+
+        Manual movement and Go To are cancelled and a running mission is paused; nothing resumes
+        by itself when the link returns (D-29, proposed).
+        """
+        if connected == (not self.link_lost):
+            return
+        self.link_lost = not connected
+        if self.link_lost:
+            self._cancel_active("stopped", "link to the broker lost")
+            if self.mission and self.mission.running:
+                self.mission.pause(self.now, "paused: link to the broker lost")
+            self.hw.stop()
+        else:
+            self._publish_state(None, "link restored")
+            self.publish_mission()
+            self.publish_event("LINK_RESTORED", "info", "connected to the broker again")
+
+    def _observe(self, message: dict) -> None:
+        """A valid message from another identity that is not a command for this robot."""
+        sender, payload, kind = message["sender_id"], message["payload"], message["type"]
+        if sender == self.robot_id:
+            return
+        if kind != "sim.presence":  # presence may be an old retained will
+            self.peers[sender] = {"session_id": message["session_id"], "seen": time.monotonic()}
+        elif not payload["online"]:
+            self.peers.pop(sender, None)
+        if kind == "sim.lab.request" and payload["to"] == self.robot_id:
+            self._answer_lab(message)
+        elif kind == "sim.lab.response" and payload["to"] == self.robot_id:
+            self._lab_answered(payload)
+        elif self.assignment and sender == self.assignment["robot"]:
+            self._follow_assignment(kind, payload)
+
+    def _answer_lab(self, request: dict) -> None:
+        payload = request["payload"]
+        if payload["request_id"] in self._answered:
+            return  # an MQTT duplicate; answered once already
+        self._answered[payload["request_id"]] = None
+        while len(self._answered) > REMEMBERED_COMMANDS:
+            self._answered.popitem(last=False)
+        pose, battery = self.hw.read_pose(), self.hw.read_battery()
+        data = {
+            "ping": {},
+            "status": {"state": self.state, "movement": self.movement, "link_lost": self.link_lost,
+                       "mission": self.mission.state if self.mission else None},
+            "position": {"x_m": round(pose.x_m, 4), "y_m": round(pose.y_m, 4),
+                         "yaw_rad": round(pose.yaw_rad, 5), "frame": self.config.frame},
+            "battery": {"soc_pct": round(battery.soc_pct, 3), "voltage_v": round(battery.voltage_v, 3)},
+            "notify": {"received": payload.get("text", "")[:200]},
+        }[payload["kind"]]
+        self._send(self.builder.build("sim.lab.response", {
+            "request_id": payload["request_id"], "to": request["sender_id"], "kind": payload["kind"],
+            "ok": True, "reason": None, "data": data}))
+        if payload["kind"] == "notify":
+            self.publish_event("PEER_NOTIFICATION", "info", f"from {request['sender_id']}: {payload.get('text', '')[:160]}")
+
+    def send_lab(self, request_id: str, to: str, kind: str, text: str = "") -> dict:
+        """Communication Lab: send one request from this robot's own client and time the answer."""
+        payload = {"request_id": request_id, "to": to, "kind": kind}
+        if text:
+            payload["text"] = text[:200]
+        message = self.builder.build("sim.lab.request", payload)
+        sent = self.transport.publish(topic(self.builder.mission_id, to, "sim.lab.request"),
+                                      json.dumps(message, separators=(",", ":")).encode())
+        if not sent:
+            self._lab_result(payload, "not_sent", None, "not connected to the broker")
+            return {"sent": False}
+        self._lab[request_id] = {"to": to, "kind": kind, "since": time.perf_counter()}
+        return {"sent": True}
+
+    def _lab_answered(self, response: dict) -> None:
+        pending = self._lab.pop(response["request_id"], None)
+        if pending:
+            rtt = (time.perf_counter() - pending["since"]) * 1000
+            self._lab_result({**pending, "request_id": response["request_id"]},
+                             "answered" if response["ok"] else "refused", round(rtt, 3), response["reason"] or "")
+
+    def check_lab_timeouts(self) -> None:
+        now = time.perf_counter()
+        for request_id, pending in list(self._lab.items()):
+            if now - pending["since"] > LAB_TIMEOUT_S:
+                del self._lab[request_id]
+                self._lab_result({**pending, "request_id": request_id}, "timeout", None,
+                                 f"no answer within {LAB_TIMEOUT_S:.0f} s")
+
+    def _lab_result(self, request: dict, outcome: str, rtt_ms: float | None, detail: str) -> None:
+        result = {"request_id": request["request_id"], "to": request["to"], "kind": request["kind"],
+                  "outcome": outcome, "rtt_ms": rtt_ms}
+        if detail:
+            result["detail"] = detail[:200]
+        self._send(self.builder.build("sim.lab.result", result))
+
+    def assign_scout(self, robot: str, plan_id: str, waypoints: list[dict]) -> dict:
+        """Jaafar sends a waypoint mission to another robot over the network.
+
+        The other robot decides: it checks the command like any other and may refuse, for example
+        because it is busy. Jaafar never touches its position.
+        """
+        peer = self.peers.get(robot)
+        if not peer:
+            return {"sent": False, "detail": f"{robot} has not been heard on the network"}
+        command_id = str(uuid.uuid4())
+        message = self.builder.build("sim.command", {
+            "command_id": command_id, "target": robot, "name": "MISSION_START",
+            "params": {"plan_id": plan_id, "waypoints": waypoints, "replace": False}},
+            stream=f"command.{robot}", session_id=peer["session_id"], ttl_ms=COMMAND_TTL_MS)
+        if errors := validate(message):
+            return {"sent": False, "detail": errors[0][:200]}
+        sent = self.transport.publish(topic(self.builder.mission_id, robot, "command"),
+                                      json.dumps(message, separators=(",", ":")).encode(),
+                                      expiry_s=COMMAND_TTL_MS / 1000)
+        if not sent:
+            return {"sent": False, "detail": "not connected to the broker"}
+        self.assignment = {"robot": robot, "plan_id": plan_id, "command_id": command_id, "state": "sent"}
+        self.publish_event("SCOUT_ASSIGNED", "info", f"{robot}: {len(waypoints)} waypoints, mission {plan_id[:8]}")
+        return {"sent": True, "command_id": command_id}
+
+    def _follow_assignment(self, kind: str, payload: dict) -> None:
+        a = self.assignment
+        if kind == "sim.command.ack" and payload["command_id"] == a["command_id"]:
+            if payload["status"] == "rejected":
+                a["state"] = "refused"
+                busy = "busy" if payload["reason"] == "unsafe_state" else payload["reason"]
+                self.publish_event("SCOUT_REFUSED", "warning", f"{a['robot']} refused ({busy}): {payload.get('detail', '')}")
+                self.assignment = None
+            elif payload["status"] == "completed" and a["state"] == "sent":
+                a["state"] = "accepted"
+                self.publish_event("SCOUT_ACCEPTED", "info", f"{a['robot']} started mission {a['plan_id'][:8]}")
+        elif kind == "sim.mission" and payload["mission"] and payload["mission"]["plan_id"] == a["plan_id"]:
+            state = payload["mission"]["state"]
+            if state in ("COMPLETED", "CANCELLED", "FAILED"):
+                progress = payload["mission"]["progress"]
+                self.publish_event(f"SCOUT_{state}", "info" if state == "COMPLETED" else "warning",
+                                   f"{a['robot']}: {progress['reached']} of {progress['total']} waypoints reached")
+                self.assignment = None
+
     # ---- publishing --------------------------------------------------------
     def _send(self, message: dict, droppable: bool = False) -> None:
         self.transport.publish(
@@ -394,7 +550,7 @@ class RobotAgent:
     def _publish_state(self, previous: str | None, reason: str) -> None:
         self._due["state"] = self.now + STATE_PERIOD_S
         self._send(self.builder.build("state.robot", {
-            "state": self.state, "previous": previous, "reason": reason, "link_lost": False,
+            "state": self.state, "previous": previous, "reason": reason, "link_lost": self.link_lost,
             "motors_enabled": self.state == "READY", "faults": []}))
 
     def publish_heartbeat(self, uptime_s: float) -> None:

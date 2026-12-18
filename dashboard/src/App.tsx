@@ -5,6 +5,8 @@ import { clock, problems, RUN_STATE } from "./format";
 import { notify, useLive, useNotice, type Live } from "./store";
 import type { State } from "./types";
 import { Status, type Tone } from "./components/ui";
+import { Broker } from "./pages/Broker";
+import { Communication } from "./pages/Communication";
 import { Diagnostics } from "./pages/Diagnostics";
 import { Lab } from "./pages/Lab";
 import { Messages } from "./pages/Messages";
@@ -22,6 +24,8 @@ const PAGES: { id: string; title: string; render: (props: PageProps) => ReactNod
   { id: "mission", title: "Mission Control", render: (p) => <Mission {...p} /> },
   { id: "lab", title: "Simulation Lab", render: (p) => <Lab {...p} /> },
   { id: "telemetry", title: "Telemetry", render: (p) => <Telemetry {...p} /> },
+  { id: "comm-lab", title: "Communication Lab", render: (p) => <Communication {...p} /> },
+  { id: "broker", title: "MQTT Broker", render: (p) => <Broker {...p} /> },
   { id: "messages", title: "Message Inspector", render: () => <Messages /> },
   { id: "recordings", title: "Recordings", render: (p) => <Recordings {...p} /> },
   { id: "diagnostics", title: "System Diagnostics", render: (p) => <Diagnostics {...p} /> },
