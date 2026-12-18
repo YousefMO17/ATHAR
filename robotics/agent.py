@@ -13,11 +13,14 @@ from datetime import datetime, timezone
 from communication.contracts import MessageBuilder, parse_ts, topic, validate
 from communication.transport import Transport
 from robotics.hardware import RobotHardware
+from robotics.mission import MissionError, WaypointMission
 from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
 
 SELF_CHECK_AT_S = 0.5
 READY_AT_S = 1.0
 STATE_PERIOD_S = 5.0
+MISSION_PERIOD_S = 1.0
+STOPS = ("STOP", "DISABLE_MOTORS")
 REMEMBERED_COMMANDS = 500
 EPS = 1e-9
 
@@ -48,18 +51,29 @@ class RobotAgent:
         self.state = "BOOTING"
         self.target: tuple[float, float] | None = None
         self.active: dict | None = None  # the MOVE or GO_TO being executed
+        self.mission: WaypointMission | None = None  # never driven at the same time as `active`
+        self._mission_seen: tuple[str, str] | None = None
         self._booted_at: float | None = None
         self._last_seq = -1
         self._acks: OrderedDict[str, tuple[str, dict]] = OrderedDict()
         self._low_battery = False
-        self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0}
+        self._due = {"pose": 0.0, "battery": 0.0, "state": 0.0, "mission": 0.0}
 
     # ---- lifecycle ---------------------------------------------------------
     @property
     def movement(self) -> str:
-        if not self.active:
-            return "stationary"
-        return "go_to" if self.active["name"] == "GO_TO" else "manual"
+        if self.active:
+            return "go_to" if self.active["name"] == "GO_TO" else "manual"
+        return "mission" if self.mission and self.mission.running else "stationary"
+
+    @property
+    def goal(self) -> tuple[float, float] | None:
+        """The point being driven to: a Go To target or the active waypoint of a running mission."""
+        if self.target:
+            return self.target
+        if self.mission and self.mission.running and (waypoint := self.mission.active):
+            return waypoint.x_m, waypoint.y_m
+        return None
 
     @property
     def battery_empty(self) -> bool:
@@ -80,6 +94,9 @@ class RobotAgent:
     def halt(self, reason: str, detail: str) -> None:
         """Leave the robot motionless; used before power is removed."""
         self._cancel_active(reason, detail)
+        if self.mission and not self.mission.final:
+            self.mission.cancel(self.now, detail)
+            self._mission_changed()
         self.hw.set_motors_enabled(False)
 
     def _set_state(self, state: str, reason: str) -> None:
@@ -102,8 +119,10 @@ class RobotAgent:
         """Choose the velocity for the next tick."""
         self.now = now
         self._advance_boot()
+        if self.mission:
+            self.mission.track(self.hw.read_distance())
         if not self.active:
-            self.hw.stop()
+            self._drive_mission()
             return
         params = self.active["params"]
         if self.active["name"] == "GO_TO":
@@ -121,6 +140,21 @@ class RobotAgent:
             angular = {"left": turn, "right": -turn}.get(params["direction"], 0.0)
             self.hw.set_velocity(linear, angular)
 
+    def _drive_mission(self) -> None:
+        mission = self.mission
+        waypoint = mission.active if mission and mission.running else None
+        if not waypoint:
+            self.hw.stop()
+            return
+        linear, angular, remaining = go_to(self.hw.read_pose(), (waypoint.x_m, waypoint.y_m),
+                                           waypoint.speed_mps or self.speed, self.config.turn_rate_radps)
+        if remaining <= ARRIVAL_TOLERANCE_M:
+            self.hw.stop()
+            mission.reached(self.now)
+            self._mission_changed()
+        else:
+            self.hw.set_velocity(linear, angular)
+
     def report(self, now: float) -> None:
         """Publish whatever is due after the body has moved."""
         self.now = now
@@ -128,6 +162,10 @@ class RobotAgent:
             if self.active:
                 self.publish_event("MOTION_BLOCKED", "warning", blocked)
                 self._finish_active("failed", "execution_error", blocked)
+            elif self.mission and self.mission.running:
+                self.publish_event("MOTION_BLOCKED", "warning", blocked)
+                self.mission.fail(now, blocked)
+                self._mission_changed()
         self._check_battery()
         if now + EPS >= self._due["state"]:
             self._publish_state(None, "periodic")
@@ -135,6 +173,8 @@ class RobotAgent:
             self.publish_battery()
         if self._is_due("pose", self.config.pose_period_s):
             self.publish_motion()
+        if self.mission and self._is_due("mission", MISSION_PERIOD_S):
+            self.publish_mission(droppable=True)
 
     def _is_due(self, key: str, period: float) -> bool:
         if self.now + EPS < self._due[key]:
@@ -180,14 +220,24 @@ class RobotAgent:
         if command_id in self._acks:
             self._send(self.builder.build(*self._acks[command_id]))
             return
-        is_stop = name in ("STOP", "DISABLE_MOTORS")
+        is_stop = name in STOPS
         reason, detail = self._refusal(message, is_stop)
+        if not reason and name.startswith("MISSION_"):
+            # Applied before the ACK, so "accepted" always means the mission really changed.
+            try:
+                self._apply_mission(name, payload["params"])
+            except MissionError as error:
+                reason, detail = "unsafe_state", str(error)
         if reason:
             self._ack(kind, command_id, "rejected", reason, detail)
             return
         self._last_seq = max(self._last_seq, message["seq"])
         self._ack(kind, command_id, "accepted")
-        self._execute(kind, command_id, name, payload["params"])
+        if name.startswith("MISSION_"):
+            self._ack(kind, command_id, "completed")
+            self._mission_changed()
+        else:
+            self._execute(kind, command_id, name, payload["params"])
         self.publish_motion()
 
     def _refusal(self, message: dict, is_stop: bool) -> tuple[str | None, str]:
@@ -208,24 +258,90 @@ class RobotAgent:
             return "expired", f"age {age_ms:.0f} ms, limit {message['ttl_ms']} ms"
         if message["type"] == "command":
             return "unsafe_state", f"{name} is not implemented yet"
-        if not all(math.isfinite(v) for v in params.values() if isinstance(v, (int, float))):
+        if not finite(params):
             return "invalid", "parameters must be finite numbers"
         if name == "SET_SPEED" and params["speed_mps"] > self.config.max_speed_mps:
             return "invalid", f"above the {self.config.max_speed_mps} m/s limit"
-        if name == "GO_TO" and (abs(params["x_m"]) > self.config.area_half_width_m
-                                or abs(params["y_m"]) > self.config.area_half_height_m):
+        if name == "GO_TO" and not self._inside(params["x_m"], params["y_m"]):
             return "invalid", "target is outside the operating area"
+        for point in params.get("waypoints", params.get("pending", [])):
+            if not self._inside(point["x_m"], point["y_m"]):
+                return "invalid", f"waypoint {point['waypoint_id']} is outside the operating area"
+            if (point.get("speed_mps") or 0) > self.config.max_speed_mps:
+                return "invalid", f"waypoint {point['waypoint_id']} is above the {self.config.max_speed_mps} m/s limit"
+        if name in ("MOVE", "GO_TO") and self.mission and self.mission.running:
+            return "unsafe_state", "a waypoint mission is running; pause it before driving manually"
         if name == "RENEW_LEASE" and (not self.active or self.active["name"] != "MOVE"
                                       or self.active["command_id"] != params["move_command_id"]):
             return "unsafe_state", "that movement is no longer active"
-        if name in ("MOVE", "GO_TO") and self.state != "READY":
+        if name in ("MOVE", "GO_TO", "MISSION_START", "MISSION_RESUME") and self.state != "READY":
             return "unsafe_state", f"robot is {self.state}"
         return None, ""
 
+    def _inside(self, x_m: float, y_m: float) -> bool:
+        return abs(x_m) <= self.config.area_half_width_m and abs(y_m) <= self.config.area_half_height_m
+
+    def _apply_mission(self, name: str, params: dict) -> None:
+        """Change the waypoint mission or raise MissionError and change nothing."""
+        now, mission = self.now, self.mission
+        if name == "MISSION_START":
+            busy = mission is not None and not mission.final
+            if not params["replace"]:
+                if busy:
+                    raise MissionError(f"mission {mission.plan_id[:8]} is {mission.state}; "
+                                       "replace it deliberately")
+                if self.active:
+                    raise MissionError(f"a {self.movement} movement is active; replace it deliberately")
+            if mission and mission.plan_id == params["plan_id"]:
+                raise MissionError("this mission ID was already used")
+            new = WaypointMission.start(params["plan_id"], params["waypoints"], now,
+                                        self.hw.read_distance())
+            if busy:
+                mission.cancel(now, "replaced by a new mission")
+                self._mission_changed()
+            self._cancel_active("superseded", "replaced by a waypoint mission")
+            self.mission = new
+            return
+        if not mission or mission.plan_id != params["plan_id"]:
+            raise MissionError("no such mission on this robot")
+        if name == "MISSION_PAUSE":
+            mission.pause(now, "paused by operator")
+        elif name == "MISSION_RESUME":
+            if self.active:
+                raise MissionError(f"a {self.movement} movement is active; stop it first")
+            mission.resume(now)
+        elif name == "MISSION_CANCEL":
+            mission.cancel(now, "cancelled by operator")
+        elif name == "MISSION_SKIP":
+            mission.skip(params["waypoint_id"], now)
+        elif name == "MISSION_UPDATE":
+            mission.replace_pending(params["pending"], now)
+        elif name == "MISSION_CLEAR":
+            if not mission.final:
+                raise MissionError(f"mission is {mission.state}; cancel it first")
+            self.mission = None
+        self.hw.stop()
+
+    def _mission_changed(self) -> None:
+        """Publish the mission and announce a new final state once."""
+        mission = self.mission
+        if mission and mission.final and self._mission_seen != (mission.plan_id, mission.state):
+            severity = "info" if mission.state == "COMPLETED" else "warning"
+            progress = mission.progress()
+            self.publish_event(f"MISSION_{mission.state}", severity,
+                               f"{progress['reached']} of {progress['total']} waypoints reached"
+                               + (f"; {mission.reason}" if mission.reason else ""))
+        if mission:
+            self._mission_seen = (mission.plan_id, mission.state)
+        self.publish_mission()
+
     def _execute(self, kind: str, command_id: str, name: str, params: dict) -> None:
-        if name in ("STOP", "DISABLE_MOTORS"):
+        if name in STOPS:
             self._cancel_active("stopped", f"cancelled by {name}")
             self.hw.stop()
+            if self.mission and self.mission.running:
+                self.mission.pause(self.now, f"paused by {name}")
+                self._mission_changed()
             if name == "DISABLE_MOTORS":
                 self._booted_at = None
                 self._set_state("SAFE_STOP", "motors disabled by command")
@@ -292,20 +408,30 @@ class RobotAgent:
             "soc_pct": round(b.soc_pct, 4), "voltage_v": round(b.voltage_v, 3),
             "current_a": b.current_a, "charging": b.charging}), droppable=True)
 
+    def publish_mission(self, droppable: bool = False) -> None:
+        """Changes are sent reliably; the once-a-second repeat may be dropped under load."""
+        if self.hw.source != "simulated":
+            return  # sim.mission is a simulator extension (O-15); never sent by a physical robot
+        if self.mission:
+            self.mission.track(self.hw.read_distance())
+        self._send(self.builder.build("sim.mission", {
+            "sim_time_s": round(self.now, 6),
+            "mission": self.mission.as_dict() if self.mission else None}), droppable=droppable)
+
     def publish_motion(self) -> None:
         """Pose (v1 contract) preceded by the simulator status that v1 cannot carry."""
         pose = self.hw.read_pose()
         linear, angular = self.hw.read_velocity()
-        remaining = None
-        if self.target:
-            remaining = round(math.hypot(self.target[0] - pose.x_m, self.target[1] - pose.y_m), 4)
+        goal, remaining = self.goal, None
+        if goal:
+            remaining = round(math.hypot(goal[0] - pose.x_m, goal[1] - pose.y_m), 4)
         if self.hw.source == "simulated":
             self._send(self.builder.build("sim.status", {
                 "sim_time_s": round(self.now, 6),
                 "movement": self.movement,
                 "target_speed_mps": self.speed,
                 "distance_m": round(self.hw.read_distance(), 4),
-                "target": {"x_m": self.target[0], "y_m": self.target[1]} if self.target else None,
+                "target": {"x_m": goal[0], "y_m": goal[1]} if goal else None,
                 "remaining_m": remaining,
                 "active_command_id": self.active["command_id"] if self.active else None,
                 "overrides": self.hw.overrides.model_dump(exclude_none=True),
@@ -317,3 +443,14 @@ class RobotAgent:
             # The simulator knows the true pose, so confidence is 1 by definition.
             "localization_confidence": 1.0, "map_version": None,
         }, frame=self.config.frame), droppable=True)
+
+
+def finite(value) -> bool:
+    """True if every number inside `value`, however deeply nested, is finite."""
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(finite(v) for v in value.values())
+    if isinstance(value, list):
+        return all(finite(v) for v in value)
+    return True

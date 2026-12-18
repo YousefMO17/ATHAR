@@ -3,7 +3,7 @@
 Two schemas are used:
 - `athar-message-v1` is the accepted cross-device contract. It is not modified here.
 - `athar-sim-v1` is a local simulator extension for what v1 cannot express yet (manual motion,
-  go-to, odometry). It shares the v1 envelope so it can be folded into v1 later (see O-15).
+  go-to, waypoint missions, odometry). It shares the v1 envelope so it can be folded into v1 later (see O-15).
 """
 import json
 import uuid
@@ -16,13 +16,14 @@ from jsonschema import Draft202012Validator
 ROOT = Path(__file__).resolve().parents[1]
 V1_SCHEMA = ROOT / "communication" / "schemas" / "athar-message-v1.schema.json"
 SIM_SCHEMA = ROOT / "simulation" / "schemas" / "athar-sim-v1.schema.json"
-SIM_VERSION = "sim-1.0"
+SIM_VERSION = "sim-1.1"
 
 PRIORITY = {
     "command": "critical",
     "command.ack": "critical",
     "sim.command": "critical",
     "sim.command.ack": "critical",
+    "sim.mission": "operational",
     "state.robot": "operational",
     "event": "operational",
     "telemetry.pose": "operational",

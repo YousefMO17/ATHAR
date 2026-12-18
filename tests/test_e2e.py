@@ -60,6 +60,12 @@ def api(page, path):
     return page.evaluate("path => fetch('/api' + path).then(r => r.json())", path)
 
 
+def post(page, path, body=None):
+    return page.evaluate("""([path, body]) => fetch('/api' + path, {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body ?? {})}).then(r => r.json())""",
+                         [path, body])
+
+
 def robot(page, robot_id):
     return api(page, f"/robots/{robot_id}")
 
@@ -156,6 +162,78 @@ def test_operator_session(page, tmp_path):
     assert page.get_by_role("button", name="Forward").is_disabled()
     open_page(page, "Overview")
     page.get_by_text("No data, robot is off").wait_for()
+
+
+def click_map(page, x_m, y_m):
+    """Click the simulated point (x, y). The default view shows the 20 x 12 m area whole."""
+    area = page.get_by_test_id("map-area").bounding_box()
+    page.mouse.click(area["x"] + (x_m + 10) / 20 * area["width"], area["y"] + (6 - y_m) / 12 * area["height"])
+
+
+def order_reached(mission):
+    reached = sorted((w for w in mission["waypoints"] if w["status"] == "reached"), key=lambda w: w["at_s"])
+    return [w["waypoint_id"] for w in reached]
+
+
+def test_waypoint_missions_from_the_map(page):
+    post(page, "/experiment", {"scenario_id": "stationary"})
+    open_page(page, "Mission Control")
+    page.get_by_role("button", name="Reset view").click()
+    page.get_by_role("radio", name="Waypoint mission").click()
+    table = page.get_by_test_id("waypoint-table")
+
+    # Five points for Jaafar, clicked on the map, then J5 moved to the front.
+    page.get_by_role("tab", name="Jaafar").click()
+    jaafar = {"J1": (-2, 4), "J2": (2, 4.5), "J3": (5, 2), "J4": (2, 0.5), "J5": (-1, 3)}
+    for x, y in jaafar.values():
+        click_map(page, x, y)
+    for _ in range(4):
+        page.get_by_role("button", name="Move J5 up").click()
+    assert table.locator("tbody tr td:nth-child(2)").all_inner_texts() == ["J5", "J1", "J2", "J3", "J4"]
+    assert page.get_by_test_id("waypoint-J5").get_attribute("data-label") == "1"
+    assert robot(page, "R01")["mission"] is None  # planning sends nothing
+
+    # Three different points for Sfaroot, started first.
+    page.get_by_role("tab", name="Sfaroot").click()
+    for x, y in ((0, -4), (4, -4.5), (-2, -3)):
+        click_map(page, x, y)
+    page.get_by_role("button", name="Start mission (3)").click()
+    page.get_by_role("tab", name="Jaafar").click()
+    page.get_by_role("button", name="Start mission (5)").click()
+    page.get_by_test_id("mission-status").wait_for()
+    page.get_by_role("button", name="2x", exact=True).click()
+    page.get_by_role("button", name="Run", exact=True).click()
+
+    # Pausing Jaafar does not touch Sfaroot.
+    until(lambda: robot(page, "R01")["mission"]["progress"]["reached"] >= 1)
+    page.get_by_role("button", name="Pause mission").last.click()
+    until(lambda: robot(page, "R01")["mission"]["state"] == "PAUSED")
+    held = robot(page, "R01")["pose"]
+    sfaroot = robot(page, "R02")["distance_m"]
+    time.sleep(1)
+    assert robot(page, "R01")["pose"] == held
+    assert robot(page, "R02")["mission"]["state"] == "RUNNING" and robot(page, "R02")["distance_m"] > sfaroot
+    page.get_by_role("button", name="Resume mission").click()
+    until(lambda: robot(page, "R01")["mission"]["progress"]["reached"] >= 2)
+    page.get_by_role("tab", name="Sfaroot").click()
+    page.get_by_role("tab", name="Jaafar").click()
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    shot(page, "waypoint-mission")
+    page.set_viewport_size({"width": 1366, "height": 768})
+
+    done = lambda r: robot(page, r)["mission"]["state"] == "COMPLETED"
+    until(lambda: done("R01") and done("R02"), timeout_s=60)
+    assert order_reached(robot(page, "R01")["mission"]) == ["J5", "J1", "J2", "J3", "J4"]
+    assert order_reached(robot(page, "R02")["mission"]) == ["S1", "S2", "S3"]
+    final = robot(page, "R01")["pose"]
+    assert abs(final["x_m"] - jaafar["J4"][0]) < 0.06 and abs(final["y_m"] - jaafar["J4"][1]) < 0.06
+    for waypoint_id in jaafar:
+        assert page.get_by_test_id(f"waypoint-{waypoint_id}").get_attribute("data-status") == "reached"
+    page.get_by_test_id("finished-mission").get_by_text("5 of 5 reached").wait_for()
+    shot(page, "waypoint-mission-complete")
+    page.get_by_role("button", name="Clear completed mission").click()
+    until(lambda: robot(page, "R01")["mission"] is None)
+    page.get_by_role("button", name="1x", exact=True).click()
 
 
 def test_scenario_recording_and_export(page, tmp_path):

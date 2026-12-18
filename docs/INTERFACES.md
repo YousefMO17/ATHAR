@@ -162,7 +162,9 @@ history.
 
 Contract v1.0 is **unchanged**. It carries goals such as `ASSIGN_ZONE`, so it cannot express four
 things ATH-101 needs. They live in a separate schema, `simulation/schemas/athar-sim-v1.schema.json`,
-with the same envelope, `schema_version` `sim-1.0` and `source` fixed to `simulated`.
+with the same envelope, `schema_version` `sim-1.1` and `source` fixed to `simulated`. Examples are in
+`simulation/schemas/examples/`. Version 1.1 (ATH-105) only adds: the `MISSION_*` commands, the
+`sim.mission` report and the `mission` movement. Details: [WAYPOINT_MISSIONS](WAYPOINT_MISSIONS.md).
 
 | Needed | Used now | Proposed for v1 later |
 |---|---|---|
@@ -170,6 +172,7 @@ with the same envelope, `schema_version` `sim-1.0` and `source` fixed to `simula
 | Drive to a point | `sim.command` `GO_TO` | Add `GO_TO` |
 | A command stopped or replaced | Ack status `cancelled`, reasons `stopped`, `superseded` | Add to `command.ack` |
 | Odometer, movement, target | `sim.status` | New type `telemetry.motion` |
+| Ordered waypoint missions | `sim.command` `MISSION_*`, `sim.mission` | New `MISSION_*` commands and a `mission.status` type, or `ASSIGN_ZONE` with waypoints |
 
 `STOP` and `DISABLE_MOTORS` already use the v1 `command`. Two v1 fields need care when read from the
 simulator: `localization_confidence` is 1 because the true pose is known, and `voltage_v` is a

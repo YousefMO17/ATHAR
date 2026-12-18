@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { COLOR, degrees, NAME } from "../format";
-import { ROBOT_IDS, type Point, type Robot, type RobotId, type Sample, type Simulation } from "../types";
+import { isLive } from "../mission";
+import {
+  ROBOT_IDS, type PlannedWaypoint, type Point, type ReportedWaypoint, type Robot, type RobotId, type Sample, type Simulation,
+} from "../types";
 
 interface View { x: number; y: number; scale: number } // centre in metres, pixels per metre
 
@@ -20,6 +23,9 @@ export function MissionMap(props: {
   robots: Robot[]; samples: Record<RobotId, Sample[]>; area: Simulation["area"];
   selected?: RobotId; draft?: Point | null;
   onSelect?: (id: RobotId) => void; onPick?: (point: Point) => void;
+  /** Waypoints being planned: a new route ("draft") or new pending order for a live mission ("edit"). */
+  plan?: { robot: RobotId; kind: "draft" | "edit"; points: PlannedWaypoint[] } | null;
+  selectedWaypoint?: string | null; onSelectWaypoint?: (id: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
@@ -130,7 +136,16 @@ export function MissionMap(props: {
           <polyline key={id} className="trail" stroke={COLOR[id]} strokeDasharray={id === "R02" ? "7 4" : undefined}
             points={props.samples[id].map((s) => toScreen(s).map((v) => v.toFixed(1)).join(",")).join(" ")} />
         ))}
-        {props.robots.map((robot) => robot.target && robot.pose && (
+        {props.robots.map((robot) => robot.mission && (
+          <LiveMission key={`m-${robot.id}`} robot={robot} toScreen={toScreen}
+            replacing={props.plan?.kind === "edit" && props.plan.robot === robot.id}
+            selected={props.selectedWaypoint} onSelect={props.onSelectWaypoint} />
+        ))}
+        {props.plan && props.plan.points.length > 0 && (
+          <PlannedRoute plan={props.plan} robots={props.robots} toScreen={toScreen}
+            selected={props.selectedWaypoint} onSelect={props.onSelectWaypoint} />
+        )}
+        {props.robots.map((robot) => robot.target && robot.pose && robot.movement !== "mission" && (
           <g key={robot.id} stroke={COLOR[robot.id]} data-testid={`target-${robot.id}`}>
             <line className="route" x1={toScreen(robot.pose)[0]} y1={toScreen(robot.pose)[1]}
               x2={toScreen(robot.target)[0]} y2={toScreen(robot.target)[1]} />
@@ -155,11 +170,25 @@ export function MissionMap(props: {
           <button aria-label="Zoom in" onClick={() => zoom(1.35)}>+</button>
           <button aria-label="Zoom out" onClick={() => zoom(1 / 1.35)}>−</button>
           <button onClick={() => {
-            const points: Point[] = props.robots.flatMap((r) => [r.pose, r.target].filter((p) => p !== null));
+            const points: Point[] = [
+              ...props.robots.flatMap((r) => [r.pose, r.target, ...(r.mission?.waypoints ?? [])].filter((p) => p !== null)),
+              ...(props.plan?.points ?? []),
+            ];
             if (points.length) setManual(fit(points, size.w, size.h, 3));
-          }}>Fit robots</button>
+          }}>Fit all</button>
           <button onClick={() => setManual(null)}>Reset view</button>
         </div>
+      )}
+      {(props.plan?.points.length || props.robots.some((r) => r.mission)) && (
+        <p className="map-legend" data-testid="map-legend">
+          <span><i className="line planned" />Planned route</span>
+          <span><i className="line draft" />Draft or edit</span>
+          <span><i className="line travelled" />Travelled</span>
+          <span><i className="dot active" />Active</span>
+          <span><i className="dot pending" />Pending</span>
+          <span><i className="dot reached" />Reached</span>
+          <span><i className="dot skipped" />Skipped, cancelled</span>
+        </p>
       )}
       <p className="map-note">
         Simulated coordinates in metres, not a SLAM map. Markers are not to scale.
@@ -191,6 +220,85 @@ function Marker(props: {
           : <path d="M-10 -9L15 0L-10 9L-5 0Z" fill={COLOR.R02} />}
       </g>
       <text y={34} textAnchor="middle">{NAME[robot.id]}{robot.power === "off" ? " (off)" : ""}</text>
+    </g>
+  );
+}
+
+type ToScreen = (p: Point) => [number, number];
+const path = (points: [number, number][]) => points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+
+/** Order numbers for waypoints that are still part of the route; cancelled ones show a cross. */
+function numbering(points: ReportedWaypoint[]): Map<string, string> {
+  const labels = new Map<string, string>();
+  let n = 0;
+  const order = [
+    ...points.filter((w) => ["reached", "skipped", "failed"].includes(w.status))
+      .sort((a, b) => (a.at_s ?? 0) - (b.at_s ?? 0)),
+    ...points.filter((w) => w.status === "active"),
+    ...points.filter((w) => w.status === "pending"),
+  ];
+  for (const w of order) labels.set(w.waypoint_id, String(++n));
+  for (const w of points) if (!labels.has(w.waypoint_id)) labels.set(w.waypoint_id, "×");
+  return labels;
+}
+
+function LiveMission(props: {
+  robot: Robot; toScreen: ToScreen; replacing: boolean; selected?: string | null; onSelect?: (id: string) => void;
+}) {
+  const { robot, toScreen } = props;
+  const mission = robot.mission!;
+  const labels = numbering(mission.waypoints);
+  const ahead = mission.waypoints.filter((w) => w.status === "active" || (!props.replacing && w.status === "pending"));
+  const line = isLive(mission) && robot.pose ? [toScreen(robot.pose), ...ahead.map(toScreen)] : [];
+  return (
+    <g className={`live-mission ${robot.id}`} data-testid={`mission-${robot.id}`} data-state={mission.state}>
+      {line.length > 1 && <polyline className="planned" stroke={COLOR[robot.id]} points={path(line)} />}
+      {mission.waypoints.map((w) => (props.replacing && w.status === "pending") ? null : (
+        <WaypointMark key={w.waypoint_id} id={w.waypoint_id} at={toScreen(w)} label={labels.get(w.waypoint_id)!}
+          status={w.status} color={COLOR[robot.id]} selected={props.selected === w.waypoint_id} onSelect={props.onSelect} />
+      ))}
+    </g>
+  );
+}
+
+function PlannedRoute(props: {
+  plan: NonNullable<Parameters<typeof MissionMap>[0]["plan"]>; robots: Robot[]; toScreen: ToScreen;
+  selected?: string | null; onSelect?: (id: string) => void;
+}) {
+  const { plan, toScreen } = props;
+  const robot = props.robots.find((r) => r.id === plan.robot);
+  const mission = robot?.mission;
+  // An edit continues from the active waypoint; a draft starts where the robot is now.
+  const active = plan.kind === "edit" ? mission?.waypoints.find((w) => w.status === "active") : null;
+  const origin = active ?? robot?.pose;
+  const offset = plan.kind === "edit" && mission ? mission.waypoints.filter((w) => !["pending", "cancelled"].includes(w.status)).length : 0;
+  const line = [...(origin ? [toScreen(origin)] : []), ...plan.points.map(toScreen)];
+  return (
+    <g className={`plan ${plan.kind}`} data-testid={`plan-${plan.kind}`}>
+      {line.length > 1 && <polyline className="draft-line" points={path(line)} />}
+      {plan.points.map((w, i) => (
+        <WaypointMark key={w.waypoint_id} id={w.waypoint_id} at={toScreen(w)} label={String(offset + i + 1)} status="draft"
+          color="#ffd98a" selected={props.selected === w.waypoint_id} onSelect={props.onSelect} />
+      ))}
+    </g>
+  );
+}
+
+function WaypointMark(props: {
+  id: string; at: [number, number]; label: string; status: ReportedWaypoint["status"] | "draft"; color: string;
+  selected: boolean; onSelect?: (id: string) => void;
+}) {
+  const [x, y] = props.at;
+  return (
+    <g className={`waypoint ${props.status}`} transform={`translate(${x} ${y})`} data-testid={`waypoint-${props.id}`}
+      data-status={props.status} data-label={props.label}
+      onPointerDown={props.onSelect && ((e) => { e.stopPropagation(); props.onSelect!(props.id); })}>
+      <title>{`${props.id}: ${props.status}`}</title>
+      {props.selected && <circle className="chosen" r={16} />}
+      {props.status === "active" && <circle className="halo" r={14} stroke={props.color} />}
+      <circle r={10} stroke={props.color} fill={props.status === "active" ? props.color : undefined} />
+      <text textAnchor="middle" dy="0.35em">{props.status === "reached" ? "✓" : props.label}</text>
+      {props.status === "reached" && <text className="num" x={12} y={-9}>{props.label}</text>}
     </g>
   );
 }

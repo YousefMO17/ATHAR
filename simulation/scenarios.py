@@ -27,6 +27,11 @@ def _go(at_s: float, robot: str, x: float, y: float) -> ScriptStep:
     return _step(at_s, robot, "GO_TO", x_m=x, y_m=y)
 
 
+def _mission(at_s: float, robot: str, plan_id: str, *points: tuple[str, float, float]) -> ScriptStep:
+    waypoints = [{"waypoint_id": i, "x_m": x, "y_m": y} for i, x, y in points]
+    return _step(at_s, robot, "MISSION_START", plan_id=plan_id, waypoints=waypoints, replace=False)
+
+
 def _scenario(id_: str, title: str, description: str, **config) -> Scenario:
     config.setdefault("robots", _robots())
     return Scenario(id=id_, title=title, description=description, config=SimConfig(**config))
@@ -67,4 +72,11 @@ BUILTIN = [
               seed=42, duration_s=30, position_noise_m=0.01,
               script=[_go(1, "R01", 4, 3), _go(2, "R02", 5, -3),
                       _step(12, "R02", "STOP"), _go(14, "R02", 0, -4)]),
+    _scenario("waypoint_missions", "Two waypoint missions",
+              "Jaafar visits five waypoints and Sfaroot three, each in its own order, at the same time.",
+              robots=_robots({"target_speed_mps": 0.8}, {"target_speed_mps": 0.6}),
+              script=[_mission(0.5, "R01", "0b6f3c52-5d0e-4f43-9a5e-1f2c3d4e5a01",
+                               ("J1", -2, 4), ("J2", 2, 4.5), ("J3", 5, 2), ("J4", 2, 0.5), ("J5", 6, -1)),
+                      _mission(0.5, "R02", "0b6f3c52-5d0e-4f43-9a5e-1f2c3d4e5a02",
+                               ("S1", 0, -4), ("S2", 4, -4.5), ("S3", 7, -2.5))]),
 ]

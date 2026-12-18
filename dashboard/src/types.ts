@@ -20,7 +20,7 @@ export interface Robot {
   telemetry_age_s: number | null;
   heartbeat_age_s: number | null;
   state: string | null;
-  movement: "stationary" | "manual" | "go_to" | null;
+  movement: "stationary" | "manual" | "go_to" | "mission" | null;
   pose: (Point & { yaw_rad: number }) | null;
   linear_mps: number | null;
   angular_radps: number | null;
@@ -29,6 +29,7 @@ export interface Robot {
   target: Point | null;
   remaining_m: number | null;
   target_speed_mps: number | null;
+  mission: MissionReport | null;
   max_speed_mps: number;
   overrides: Overrides;
   seq: number | null;
@@ -37,6 +38,23 @@ export interface Robot {
   missed_seq: number;
   stale_dropped: number;
   transport: { core: TransportStatus; robot: TransportStatus | null } | null;
+}
+
+export type WaypointStatus = "pending" | "active" | "reached" | "skipped" | "cancelled" | "failed";
+export type MissionState = "RUNNING" | "PAUSED" | "COMPLETED" | "CANCELLED" | "FAILED";
+
+/** A waypoint as the operator plans it. `speed_mps` null means the robot's target speed. */
+export interface PlannedWaypoint { waypoint_id: string; x_m: number; y_m: number; speed_mps: number | null }
+
+export interface ReportedWaypoint extends PlannedWaypoint {
+  status: WaypointStatus; at_s: number | null; reason: string | null;
+}
+
+/** sim.mission, sent by the robot that executes the mission (robotics/mission.py). */
+export interface MissionReport {
+  plan_id: string; state: MissionState; revision: number; waypoints: ReportedWaypoint[];
+  active_waypoint_id: string | null; progress: { total: number; done: number; remaining: number; reached: number };
+  started_at_s: number; finished_at_s: number | null; distance_m: number; reason: string | null;
 }
 
 export interface Overrides {

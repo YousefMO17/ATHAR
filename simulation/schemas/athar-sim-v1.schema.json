@@ -1,139 +1,806 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:athar:sim-message:1.0",
-  "title": "ATHAR simulator message extension v1.0",
-  "description": "Local to the simulator. Same envelope as athar-message-v1; adds manual motion, go-to and odometry, which v1 cannot express. Not a cross-device contract until O-15 is decided.",
+  "$id": "urn:athar:sim-message:1.1",
+  "title": "ATHAR simulator message extension v1.1",
+  "description": "Local to the simulator. Same envelope as athar-message-v1; adds manual motion, go-to, waypoint missions and odometry, which v1 cannot express. Not a cross-device contract until O-15 is decided. 1.1 adds the MISSION_* commands, the sim.mission message and the 'mission' movement.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "msg_id", "type", "sender_id", "mission_id", "sortie_id", "session_id", "stream_id", "seq", "ts", "time_basis", "source", "replayed", "priority", "payload"],
+  "required": [
+    "schema_version",
+    "msg_id",
+    "type",
+    "sender_id",
+    "mission_id",
+    "sortie_id",
+    "session_id",
+    "stream_id",
+    "seq",
+    "ts",
+    "time_basis",
+    "source",
+    "replayed",
+    "priority",
+    "payload"
+  ],
   "properties": {
-    "schema_version": { "const": "sim-1.0" },
-    "msg_id": { "$ref": "#/$defs/uuid" },
-    "type": { "enum": ["sim.command", "sim.command.ack", "sim.status"] },
-    "sender_id": { "enum": ["R01", "R02", "GS"] },
-    "mission_id": { "type": "string", "minLength": 1 },
-    "sortie_id": { "type": ["string", "null"] },
-    "session_id": { "$ref": "#/$defs/uuid" },
-    "stream_id": { "type": "string", "minLength": 1 },
-    "seq": { "type": "integer", "minimum": 0 },
-    "ts": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$" },
-    "time_basis": { "enum": ["synced", "unsynced"] },
-    "source": { "const": "simulated" },
-    "replayed": { "const": false },
-    "priority": { "enum": ["critical", "operational", "mapping", "normal", "optional"] },
-    "ttl_ms": { "type": "integer", "minimum": 1, "maximum": 60000 },
-    "payload": { "type": "object" }
+    "schema_version": {
+      "const": "sim-1.1"
+    },
+    "msg_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "type": {
+      "enum": [
+        "sim.command",
+        "sim.command.ack",
+        "sim.status",
+        "sim.mission"
+      ]
+    },
+    "sender_id": {
+      "enum": [
+        "R01",
+        "R02",
+        "GS"
+      ]
+    },
+    "mission_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sortie_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "session_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "stream_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ts": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+    },
+    "time_basis": {
+      "enum": [
+        "synced",
+        "unsynced"
+      ]
+    },
+    "source": {
+      "const": "simulated"
+    },
+    "replayed": {
+      "const": false
+    },
+    "priority": {
+      "enum": [
+        "critical",
+        "operational",
+        "mapping",
+        "normal",
+        "optional"
+      ]
+    },
+    "ttl_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60000
+    },
+    "payload": {
+      "type": "object"
+    }
   },
   "allOf": [
     {
-      "if": { "properties": { "type": { "const": "sim.command" } } },
-      "then": {
-        "required": ["ttl_ms"],
+      "if": {
         "properties": {
-          "sender_id": { "enum": ["R01", "GS"] },
-          "payload": { "$ref": "#/$defs/command" }
+          "type": {
+            "const": "sim.command"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "ttl_ms"
+        ],
+        "properties": {
+          "sender_id": {
+            "enum": [
+              "R01",
+              "GS"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/command"
+          }
         }
       }
     },
     {
-      "if": { "properties": { "type": { "const": "sim.command.ack" } } },
-      "then": { "properties": { "payload": { "$ref": "#/$defs/ack" } } }
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.command.ack"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/ack"
+          }
+        }
+      }
     },
     {
-      "if": { "properties": { "type": { "const": "sim.status" } } },
-      "then": { "properties": { "payload": { "$ref": "#/$defs/status" } } }
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.status"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/status"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "sim.mission"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "sender_id": {
+            "enum": [
+              "R01",
+              "R02"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/mission_report"
+          }
+        }
+      }
     }
   ],
   "$defs": {
-    "uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
     "point": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["x_m", "y_m"],
-      "properties": { "x_m": { "type": "number" }, "y_m": { "type": "number" } }
+      "required": [
+        "x_m",
+        "y_m"
+      ],
+      "properties": {
+        "x_m": {
+          "type": "number"
+        },
+        "y_m": {
+          "type": "number"
+        }
+      }
     },
-    "lease": { "type": "number", "exclusiveMinimum": 0, "maximum": 5 },
+    "lease": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 5
+    },
     "command": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["command_id", "target", "name", "params"],
+      "required": [
+        "command_id",
+        "target",
+        "name",
+        "params"
+      ],
       "properties": {
-        "command_id": { "$ref": "#/$defs/uuid" },
-        "target": { "enum": ["R01", "R02"] },
-        "name": { "enum": ["MOVE", "RENEW_LEASE", "SET_SPEED", "GO_TO"] },
-        "params": { "type": "object" }
+        "command_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "target": {
+          "enum": [
+            "R01",
+            "R02"
+          ]
+        },
+        "name": {
+          "enum": [
+            "MOVE",
+            "RENEW_LEASE",
+            "SET_SPEED",
+            "GO_TO",
+            "MISSION_START",
+            "MISSION_PAUSE",
+            "MISSION_RESUME",
+            "MISSION_CANCEL",
+            "MISSION_SKIP",
+            "MISSION_UPDATE",
+            "MISSION_CLEAR"
+          ]
+        },
+        "params": {
+          "type": "object"
+        }
       },
       "allOf": [
         {
-          "if": { "properties": { "name": { "const": "MOVE" } } },
-          "then": { "properties": { "params": {
-            "additionalProperties": false,
-            "required": ["direction", "lease_s"],
+          "if": {
             "properties": {
-              "direction": { "enum": ["forward", "backward", "left", "right"] },
-              "lease_s": { "$ref": "#/$defs/lease" }
+              "name": {
+                "const": "MOVE"
+              }
             }
-          } } }
-        },
-        {
-          "if": { "properties": { "name": { "const": "RENEW_LEASE" } } },
-          "then": { "properties": { "params": {
-            "additionalProperties": false,
-            "required": ["move_command_id", "lease_s"],
+          },
+          "then": {
             "properties": {
-              "move_command_id": { "$ref": "#/$defs/uuid" },
-              "lease_s": { "$ref": "#/$defs/lease" }
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "direction",
+                  "lease_s"
+                ],
+                "properties": {
+                  "direction": {
+                    "enum": [
+                      "forward",
+                      "backward",
+                      "left",
+                      "right"
+                    ]
+                  },
+                  "lease_s": {
+                    "$ref": "#/$defs/lease"
+                  }
+                }
+              }
             }
-          } } }
+          }
         },
         {
-          "if": { "properties": { "name": { "const": "SET_SPEED" } } },
-          "then": { "properties": { "params": {
-            "additionalProperties": false,
-            "required": ["speed_mps"],
-            "properties": { "speed_mps": { "type": "number", "exclusiveMinimum": 0 } }
-          } } }
+          "if": {
+            "properties": {
+              "name": {
+                "const": "RENEW_LEASE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "move_command_id",
+                  "lease_s"
+                ],
+                "properties": {
+                  "move_command_id": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "lease_s": {
+                    "$ref": "#/$defs/lease"
+                  }
+                }
+              }
+            }
+          }
         },
         {
-          "if": { "properties": { "name": { "const": "GO_TO" } } },
-          "then": { "properties": { "params": { "$ref": "#/$defs/point" } } }
+          "if": {
+            "properties": {
+              "name": {
+                "const": "SET_SPEED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "speed_mps"
+                ],
+                "properties": {
+                  "speed_mps": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "GO_TO"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/point"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "MISSION_START"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "plan_id",
+                  "waypoints",
+                  "replace"
+                ],
+                "properties": {
+                  "plan_id": {
+                    "$ref": "#/$defs/plan_id"
+                  },
+                  "replace": {
+                    "type": "boolean"
+                  },
+                  "waypoints": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": {
+                      "$ref": "#/$defs/waypoint"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "enum": [
+                  "MISSION_PAUSE",
+                  "MISSION_RESUME",
+                  "MISSION_CANCEL",
+                  "MISSION_CLEAR"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "plan_id"
+                ],
+                "properties": {
+                  "plan_id": {
+                    "$ref": "#/$defs/plan_id"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "MISSION_SKIP"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "plan_id",
+                  "waypoint_id"
+                ],
+                "properties": {
+                  "plan_id": {
+                    "$ref": "#/$defs/plan_id"
+                  },
+                  "waypoint_id": {
+                    "$ref": "#/$defs/waypoint_id"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "MISSION_UPDATE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "additionalProperties": false,
+                "required": [
+                  "plan_id",
+                  "pending"
+                ],
+                "properties": {
+                  "plan_id": {
+                    "$ref": "#/$defs/plan_id"
+                  },
+                  "pending": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "$ref": "#/$defs/waypoint"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
     "ack": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["command_id", "status", "reason"],
+      "required": [
+        "command_id",
+        "status",
+        "reason"
+      ],
       "properties": {
-        "command_id": { "$ref": "#/$defs/uuid" },
-        "status": { "enum": ["accepted", "rejected", "executing", "completed", "cancelled", "failed"] },
-        "reason": {
-          "enum": ["expired", "wrong_session", "duplicate", "out_of_order", "clock_unsynced", "invalid", "unauthorized", "unsafe_state", "execution_error", "stopped", "superseded", null]
+        "command_id": {
+          "$ref": "#/$defs/uuid"
         },
-        "detail": { "type": "string" }
+        "status": {
+          "enum": [
+            "accepted",
+            "rejected",
+            "executing",
+            "completed",
+            "cancelled",
+            "failed"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "expired",
+            "wrong_session",
+            "duplicate",
+            "out_of_order",
+            "clock_unsynced",
+            "invalid",
+            "unauthorized",
+            "unsafe_state",
+            "execution_error",
+            "stopped",
+            "superseded",
+            null
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
       }
     },
     "status": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["sim_time_s", "movement", "target_speed_mps", "distance_m", "target", "remaining_m", "active_command_id", "overrides"],
+      "required": [
+        "sim_time_s",
+        "movement",
+        "target_speed_mps",
+        "distance_m",
+        "target",
+        "remaining_m",
+        "active_command_id",
+        "overrides"
+      ],
       "properties": {
-        "sim_time_s": { "type": "number", "minimum": 0 },
-        "movement": { "enum": ["stationary", "manual", "go_to"] },
-        "target_speed_mps": { "type": "number", "minimum": 0 },
-        "distance_m": { "type": "number", "minimum": 0 },
-        "target": { "anyOf": [{ "$ref": "#/$defs/point" }, { "type": "null" }] },
-        "remaining_m": { "type": ["number", "null"], "minimum": 0 },
-        "active_command_id": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "sim_time_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "movement": {
+          "enum": [
+            "stationary",
+            "manual",
+            "go_to",
+            "mission"
+          ]
+        },
+        "target_speed_mps": {
+          "type": "number",
+          "minimum": 0
+        },
+        "distance_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/point"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "remaining_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "active_command_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "overrides": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "battery_soc_pct": { "type": "number", "minimum": 0, "maximum": 100 },
-            "heading_bias_rad": { "type": "number" },
-            "position_bias_x_m": { "type": "number" },
-            "position_bias_y_m": { "type": "number" }
+            "battery_soc_pct": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "heading_bias_rad": {
+              "type": "number"
+            },
+            "position_bias_x_m": {
+              "type": "number"
+            },
+            "position_bias_y_m": {
+              "type": "number"
+            }
           }
+        }
+      }
+    },
+    "waypoint_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,24}$"
+    },
+    "plan_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "waypoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "waypoint_id",
+        "x_m",
+        "y_m"
+      ],
+      "properties": {
+        "waypoint_id": {
+          "$ref": "#/$defs/waypoint_id"
+        },
+        "x_m": {
+          "type": "number"
+        },
+        "y_m": {
+          "type": "number"
+        },
+        "speed_mps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "mission_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sim_time_s",
+        "mission"
+      ],
+      "properties": {
+        "sim_time_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "mission": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "plan_id",
+                "state",
+                "revision",
+                "waypoints",
+                "active_waypoint_id",
+                "progress",
+                "started_at_s",
+                "finished_at_s",
+                "distance_m",
+                "reason"
+              ],
+              "properties": {
+                "plan_id": {
+                  "$ref": "#/$defs/plan_id"
+                },
+                "state": {
+                  "enum": [
+                    "RUNNING",
+                    "PAUSED",
+                    "COMPLETED",
+                    "CANCELLED",
+                    "FAILED"
+                  ]
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "waypoints": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "waypoint_id",
+                      "x_m",
+                      "y_m",
+                      "speed_mps",
+                      "status",
+                      "at_s",
+                      "reason"
+                    ],
+                    "properties": {
+                      "waypoint_id": {
+                        "$ref": "#/$defs/waypoint_id"
+                      },
+                      "x_m": {
+                        "type": "number"
+                      },
+                      "y_m": {
+                        "type": "number"
+                      },
+                      "speed_mps": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "status": {
+                        "enum": [
+                          "pending",
+                          "active",
+                          "reached",
+                          "skipped",
+                          "cancelled",
+                          "failed"
+                        ]
+                      },
+                      "at_s": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "active_waypoint_id": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/waypoint_id"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "progress": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "total",
+                    "done",
+                    "remaining",
+                    "reached"
+                  ],
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "done": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "remaining": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "reached": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "started_at_s": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "finished_at_s": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "distance_m": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          ]
         }
       }
     }
