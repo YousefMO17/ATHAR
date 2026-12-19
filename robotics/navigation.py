@@ -13,7 +13,7 @@ import math
 
 import numpy as np
 
-from mapping.grid import OCCUPIED, UNKNOWN, Grid, downsample
+from mapping.grid import Grid, clearance, downsample
 from mapping.occupancy import LocalMap
 from mapping.planner import Footprint, Planner
 from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
@@ -36,6 +36,7 @@ class Navigator:
         self.guard_stops = 0
         self._guard_run = 0   # consecutive guard stops without a forward step
         self._align = False   # re-centre on the planned path before going on (after a guard stop)
+        self._escape: tuple[float, float] | None = None  # where to back away to after a guard stop
         self.goal: tuple[float, float] | None = None
         self.path: list[tuple[float, float]] = []
         self.status = "idle"                # idle, following, arrived, unreachable
@@ -96,11 +97,12 @@ class Navigator:
             self._align = False
         if linear > 0.0 and not self._ahead_is_clear(pose):
             # Local guard on the robot's own map: never drive deeper towards something it knows of
-            # (or has not seen) closer than its footprint. Stop, plan again from here, and first get
-            # back onto the planned path (its start cell) instead of skipping that short leg.
+            # (or has not seen) closer than its footprint. Stop, step away from the walls to where
+            # there is more room (if such a point is near), then plan again from there.
             self.guard_stops += 1
             self._guard_run += 1
             self.path, self._align = [], True
+            self._escape = self._roomier_point(pose)
             linear = 0.0
             if self._guard_run >= GUARD_LIMIT:
                 self.status = "unreachable"
@@ -113,39 +115,92 @@ class Navigator:
         return linear, angular, remaining
 
     def _ahead_is_clear(self, pose) -> bool:
-        """The look-ahead point keeps the footprint off every wall this robot knows of and every cell it
-        has not seen, or at least gets no closer to one than where it stands (moving away is always
-        allowed). Measured like the simulator's contact rule, from cell centres on the fine map: the
-        straight-line distance used here is never larger than the simulator's chamfer distance, so a
-        move this guard allows is one the simulated body allows too, for walls the robot has seen."""
+        """Every half cell up to LOOK_AHEAD_M ahead must keep the footprint off every wall this robot
+        has seen and every cell it has not seen, or at least get no closer to one than where it
+        stands (moving away is always allowed). Measured with the same chamfer clearance as the
+        simulator's contact rule (`mapping.grid.clearance`), on a small window of the robot's own map,
+        so a step this guard allows is one the simulated body allows for walls the robot has seen."""
         reach = self.footprint.radius_m + LOOK_AHEAD_M + 0.1
-        here = self._wall_distance(pose.x_m, pose.y_m, reach)
-        step = self.grid.resolution
-        for k in range(1, int(round(LOOK_AHEAD_M / step)) + 1):  # every cell along the way, not only the end
-            d = k * step
-            ahead = self._wall_distance(pose.x_m + d * math.cos(pose.yaw_rad), pose.y_m + d * math.sin(pose.yaw_rad), reach)
-            if ahead < self.footprint.radius_m and ahead <= here:
+        clear, at = self._local_clearance(pose.x_m, pose.y_m, reach)
+        here = at(pose.x_m, pose.y_m)
+        x1 = pose.x_m + LOOK_AHEAD_M * math.cos(pose.yaw_rad)
+        y1 = pose.y_m + LOOK_AHEAD_M * math.sin(pose.yaw_rad)
+        for cx, cy in self._cells_along(pose.x_m, pose.y_m, x1, y1):  # every cell the step can end in
+            ahead = at(cx, cy)
+            if ahead < self.footprint.radius_m and ahead <= here + 1e-9:
                 return False
         return True
 
-    def _wall_distance(self, x: float, y: float, reach: float) -> float:
-        """From the centre of the cell holding (x, y) to the nearest blocking cell centre of this
-        robot's own map (occupied, or unknown in UNKNOWN mode), up to `reach`."""
+    ESCAPE_M = 0.15
+    ESCAPE_GAIN_M = 0.02
+
+    def _roomier_point(self, pose) -> tuple[float, float] | None:
+        """The point within ESCAPE_M with the most clearance that the robot can reach in a straight
+        line without getting closer to anything on the way (so the guard and the simulated body
+        both allow it), if it gains at least ESCAPE_GAIN_M; else None."""
+        reach = self.footprint.radius_m + LOOK_AHEAD_M + 0.1
+        _, at = self._local_clearance(pose.x_m, pose.y_m, reach)
+        here = at(pose.x_m, pose.y_m)
+        best, best_clear = None, here + self.ESCAPE_GAIN_M
+        for k in range(16):
+            a = k * math.pi / 8
+            for d in (0.05, 0.10, self.ESCAPE_M):
+                x1, y1 = pose.x_m + d * math.cos(a), pose.y_m + d * math.sin(a)
+                cells = self._cells_along(pose.x_m, pose.y_m, x1, y1)
+                if not cells or any(at(cx, cy) <= here for cx, cy in cells):
+                    break  # this direction gets no roomier, or closes in on something first
+                end = at(*cells[-1])
+                if end >= best_clear:
+                    best, best_clear = cells[-1], end
+        return best
+
+    def _cells_along(self, x0: float, y0: float, x1: float, y1: float):
+        """Centres of every grid cell the segment crosses after the start cell (Amanatides-Woo)."""
+        g = self.grid
+        res = g.resolution
+        r, c = g.cell(x0, y0)
+        r_end, c_end = g.cell(x1, y1)
+        dx, dy = x1 - x0, y1 - y0
+        step_c, step_r = (1 if dx > 0 else -1), (1 if dy > 0 else -1)
+        def first(p, o, d, i, s):
+            edge = o + (i + (1 if s > 0 else 0)) * res
+            return (edge - p) / d if d else math.inf
+        t_c, t_r = first(x0, g.origin[0], dx, c, step_c), first(y0, g.origin[1], dy, r, step_r)
+        dt_c = res / abs(dx) if dx else math.inf
+        dt_r = res / abs(dy) if dy else math.inf
+        out = []
+        while (r, c) != (r_end, c_end) and min(t_c, t_r) <= 1.0 and len(out) < 64:
+            if abs(t_c - t_r) < 1e-12:      # exactly through a corner: both neighbours can be entered
+                out.append(g.centre(r, c + step_c))
+                out.append(g.centre(r + step_r, c))
+                r, c, t_c, t_r = r + step_r, c + step_c, t_c + dt_c, t_r + dt_r
+            elif t_c < t_r:
+                c, t_c = c + step_c, t_c + dt_c
+            else:
+                r, t_r = r + step_r, t_r + dt_r
+            out.append(g.centre(r, c))
+        return out
+
+    def _local_clearance(self, x: float, y: float, reach: float):
+        """Chamfer clearance of the window around (x, y) on this robot's own map (occupied and, in
+        UNKNOWN mode, unseen cells block), capped at `reach`; and a lookup by world point."""
         g = self.grid
         r, c = g.cell(x, y)
-        x, y = g.centre(r, c)
-        n = int(math.ceil(reach / g.resolution))
-        r0, r1 = max(0, r - n), min(g.shape[0], r + n + 1)
-        c0, c1 = max(0, c - n), min(g.shape[1], c + n + 1)
-        if r0 >= r1 or c0 >= c1:
-            return 0.0
-        window = g.data[r0:r1, c0:c1]
-        rows, cols = np.nonzero((window == OCCUPIED) | (window == UNKNOWN))
-        if not len(rows):
-            return reach
-        cx = g.origin[0] + (cols + c0 + 0.5) * g.resolution
-        cy = g.origin[1] + (rows + r0 + 0.5) * g.resolution
-        return float(np.sqrt((cx - x) ** 2 + (cy - y) ** 2).min())
+        n = int(math.ceil((reach + LOOK_AHEAD_M) / g.resolution)) + 2
+        r0, c0 = max(0, r - n), max(0, c - n)
+        r1, c1 = min(g.shape[0], r + n + 1), min(g.shape[1], c + n + 1)
+        window = Grid(g.data[r0:r1, c0:c1].copy(), g.resolution,
+                      (g.origin[0] + c0 * g.resolution, g.origin[1] + r0 * g.resolution))
+        clear = clearance(window, unknown_blocks=True, cap_m=reach + LOOK_AHEAD_M + 0.2)
+
+        def at(px: float, py: float) -> float:
+            rr, cc = window.cell(px, py)
+            if not window.inside(rr, cc):
+                return 0.0
+            # The window's own edge counts as blocking in `clearance`, but every queried point is
+            # farther than `reach` from it, and nothing beyond `reach` changes a decision: cap there.
+            return min(float(clear[rr, cc]), reach)
+        return clear, at
 
     def blocked(self, pose) -> None:
         """The body hit something the map did not show: plan again from here."""
@@ -168,8 +223,13 @@ class Navigator:
             self.path, self.status, self.reason = [], "unreachable", "no path to the target on the robot's map"
         else:
             # follow every planned vertex, then the last short leg from the goal cell's centre to the goal
-            # (after a guard stop the start cell is kept: it is the way back onto the path)
-            self.path = (path if self._align else path[1:]) + [goal]
+            # (after a guard stop: first the roomier point next to the robot if there is one, else the
+            # start cell, which is the way back onto the path)
+            if self._align and self._escape:
+                self.path = [self._escape] + path[1:] + [goal]
+            else:
+                self.path = (path if self._align else path[1:]) + [goal]
+            self._escape = None
             self.status, self.reason = "following", ""
 
     def view(self) -> dict:

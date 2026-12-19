@@ -187,3 +187,38 @@ def test_low_battery_ends_exploration_as_incomplete_never_completed():
     auto.scout_only_regions = lambda: []
     assert auto.exploration_finished("stopped early: battery low") is None
     assert auto.state == "INCOMPLETE" and "battery" in auto.reason
+
+
+def test_a_failed_scout_mission_is_recovered_and_the_run_is_incomplete_not_stuck():
+    """Regression (2026-12-19): when Sfaroot's mission ended FAILED while Jaafar waited at the
+    rendezvous, nobody recalled it and the autonomous run never ended."""
+    from types import SimpleNamespace
+    from robotics.explore import Autonomy
+
+    class Sortie:
+        state, mission_state, jaafar_ready, sync = "COOPERATING", "FAILED", False, {}
+        recalled = None
+
+        def _recall(self, why):
+            self.recalled, self.state = why, "RENDEZVOUS"
+
+        def changed(self):
+            pass
+
+    events, done = [], []
+    agent = SimpleNamespace(now=100.0, nav=SimpleNamespace(footprint=SimpleNamespace(margin_m=0.05)),
+                            publish_event=lambda code, sev, detail: events.append(code),
+                            mission_complete_autonomy=lambda: done.append(True))
+    auto = Autonomy(agent, 0.0, True, 0.12)
+    auto.state, auto.rendezvous = "AT_RENDEZVOUS", {"version": 1}
+    sortie = Sortie()
+    auto._meet(sortie)
+    assert sortie.recalled and auto.state == "WAITING_FOR_SCOUT" and "AUTONOMY_RECOVER_SCOUT" in events
+    sortie.state = "DOCKED_OFF"
+    auto._meet(sortie)
+    assert auto.state == "INCOMPLETE" and "not finished" in auto.reason and done
+
+    sortie, auto.state = Sortie(), "AT_RENDEZVOUS"
+    sortie.mission_state = "PAUSED"  # paused by link loss: nothing recalls by itself (D-30)
+    auto._meet(sortie)
+    assert sortie.recalled is None and auto.state == "AT_RENDEZVOUS"

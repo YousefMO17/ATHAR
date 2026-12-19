@@ -244,13 +244,55 @@ def test_jaafar_does_not_cut_a_doorway_corner():
 
 
 def test_the_guard_checks_every_cell_ahead_not_only_the_end():
-    """A wall corner the robot would brush 5 cm ahead, although the point 15 cm ahead is farther
-    from it than the robot is now: the guard must stop (it once checked only the end point)."""
+    """A wall the robot would brush a few centimetres ahead must stop it; turning away is allowed."""
     from mapping.grid import FREE, OCCUPIED, Grid
     from robotics.hardware import Pose
     from robotics.navigation import Navigator
-    data = np.full((20, 20), FREE, dtype=np.int8)
-    data[5, 1] = OCCUPIED  # cell centre (0.075, 0.275)
+    data = np.full((40, 40), FREE, dtype=np.int8)
+    data[20, 20] = OCCUPIED  # cell centre (1.025, 1.025)
     nav = Navigator(Grid(data, 0.05, (0.0, 0.0)), Footprint(0.30, 0.05), "known")
-    assert nav._ahead_is_clear(Pose(0.025, 0.025, 0.0)) is False
-    assert nav._ahead_is_clear(Pose(0.025, 0.025, -1.5708)) is True  # turning away is allowed
+    assert nav._ahead_is_clear(Pose(1.025, 0.69, 1.5708)) is False   # towards the wall, 0.335 m away
+    assert nav._ahead_is_clear(Pose(1.025, 0.69, -1.5708)) is True   # away from it
+
+
+def test_the_guard_never_allows_a_step_the_simulated_body_refuses():
+    """Regression (ATH-406 check, 2026-12-19): near a door jamb the guard measured straight-line
+    distance while the simulator's contact rule uses the chamfer clearance, so the guard allowed a
+    step the body refused (Jaafar's collision at 98 s in about half the apartment runs). On the
+    true map, every step the guard allows must be one the simulated body allows."""
+    import random
+    from robotics.hardware import Pose
+    from robotics.navigation import Navigator
+    from simulation.world import World
+    env = MapCatalog().load("synthetic-apartment-a01")
+    world, nav = World(env), Navigator(rasterise(env), JAAFAR, "known")
+    rng = random.Random(1)
+    checked = refused = 0
+    while checked < 40000:
+        x = rng.uniform(env.bounds[0], env.bounds[2])
+        y = rng.uniform(env.bounds[1], env.bounds[3])
+        here = world.clearance_at(x, y)
+        if not (JAAFAR.radius_m <= here <= JAAFAR.radius_m + 0.1):
+            continue  # only poses the body can be in, close to a wall
+        yaw = rng.uniform(-math.pi, math.pi)
+        checked += 1
+        if not nav._ahead_is_clear(Pose(x, y, yaw)):
+            continue
+        for s in (0.0125, 0.025, 0.05):  # one tick at 0.25, 0.5 and 1 m/s
+            nx, ny = x + s * math.cos(yaw), y + s * math.sin(yaw)
+            if not world.fits(nx, ny, JAAFAR.radius_m) and world.clearance_at(nx, ny) < here + 1e-9:
+                refused += 1
+                break
+    assert refused == 0, f"{refused} of {checked} allowed steps refused by the simulated body"
+
+
+def test_after_a_guard_stop_off_centre_in_a_gap_the_robot_steps_to_more_room_and_goes_through():
+    """Regression (2026-12-19): Sfaroot stopped 14 cm off the centre of the 0.45 m opening, and
+    re-centring on its own planning cell put it back in the same place: 400 guard stops, then the
+    target was given up and the autonomous run never finished."""
+    from robotics.navigation import Navigator
+    from simulation.world import World
+    env = MapCatalog().load("synthetic-apartment-a01")
+    nav = Navigator(rasterise(env), Footprint(0.12, 0.05), "known")
+    (x, y), contacts = follow(nav, World(env), (0.12746, 2.5888, -3.08438), (-1.0, 2.72), 0.12, steps=3000)
+    assert contacts == 0 and nav.status == "arrived" and nav.guard_stops < 5, (x, y, nav.view())

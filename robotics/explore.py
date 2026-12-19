@@ -260,6 +260,15 @@ class Autonomy:
                 sortie._recall("both robots at the rendezvous")
                 sortie.changed()
                 self.state, self.reason = "WAITING_FOR_SCOUT", "Sfaroot is docking; Jaafar stays stopped"
+            elif sortie.state == "COOPERATING" and sortie.mission_state in ("FAILED", "CANCELLED"):
+                # Sfaroot's mission ended without finishing its region (e.g. a gap its guard would not
+                # enter): recover it, and the run cannot count as COMPLETED. A mission PAUSED by link
+                # loss is not this case: nothing resumes or recalls by itself (D-30).
+                self.scout_failed = f"Sfaroot's mission ended {sortie.mission_state}"
+                self.decide("RECOVER_SCOUT", f"{self.scout_failed}; recalled to rendezvous v{self.rendezvous['version']}")
+                sortie._recall(self.scout_failed)
+                sortie.changed()
+                self.state, self.reason = "WAITING_FOR_SCOUT", "Sfaroot is docking; Jaafar stays stopped"
             elif sortie.state == "COOPERATING":
                 self.reason = "Jaafar stopped at the rendezvous; waiting for Sfaroot to finish its region"
             else:  # the sortie went on by itself (scout done after Jaafar parked, or a fault)
@@ -270,9 +279,11 @@ class Autonomy:
                                                                    "MECH_FAULT", "R02_UNRECOVERED", "POWER_FAULT"):
             ok = sortie.state == "DOCKED_OFF"
             sync = (sortie.sync or {}).get("phase")
-            self._finish("COMPLETED" if ok else "INCOMPLETE",
-                         "scout recovered, data synchronised and Sfaroot powered off" if ok
-                         else f"sortie ended in {sortie.state} (sync {sync}); see the sortie report")
+            failed = getattr(self, "scout_failed", None)
+            self._finish("COMPLETED" if ok and not failed else "INCOMPLETE",
+                         ("scout recovered, data synchronised and Sfaroot powered off" if ok
+                          else f"sortie ended in {sortie.state} (sync {sync}); see the sortie report")
+                         + (f"; its region is not finished ({failed})" if failed else ""))
             a.mission_complete_autonomy()
 
     def arrived_at_rendezvous(self) -> None:
