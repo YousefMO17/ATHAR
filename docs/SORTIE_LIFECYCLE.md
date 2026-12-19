@@ -90,13 +90,25 @@ ESP32. That too is TBD.
 - Bay: Jaafar's centre, same heading (placeholder geometry until the bay is designed).
 - Exit and docking approach point: `deploy_distance_m` (1.0 m) straight behind Jaafar. Sfaroot
   reverses straight out at `hatch_speed_mps` (0.2 m/s).
-- Return: straight line to the approach point, turn to the bay heading, straight in slowly. It goes
-  to **Jaafar's bay pose at the time of the recall**, never to old deployment coordinates.
+- Return: to the approach point with Sfaroot's planner, turn to the bay heading, straight in slowly.
+  It goes to **Jaafar's bay pose at the time of the recall**, never to old deployment coordinates.
+- Docking approach (since 2026-12-19): the configured distance (1.0 m) behind the bay if, on
+  Jaafar's own map, Sfaroot's planner can stand there and its body fits (2 cm to spare) all along the
+  straight leg into the hatch; else the farthest shorter distance, in 5 cm steps down to 0.5 m, that
+  does (`SCOUT_APPROACH_SHORTENED`). Jaafar never stops exactly where it deployed Sfaroot; on floor
+  43378 it stopped 4 cm and 3° off, which put the fixed 1 m point in a wall (Sfaroot then stood still
+  until R02_UNRECOVERED). If no distance fits, `SCOUT_APPROACH_UNCLEAR` is reported.
+- If the exact approach point cannot be reached (a wall corner on the last few centimetres) but
+  Sfaroot is within 0.3 m of it and its body fits every 5 cm of the straight line into the bay on its
+  own map, it lines up and docks from there (`SCOUT_DOCKING_FROM_HERE`).
+- Otherwise, if Sfaroot cannot reach the approach, it reports `SCOUT_RETURN_BLOCKED` with the reason
+  at once, answers the recall as failed and holds where it is; it never stands still in silence.
 - Jaafar is stationary during deployment and from the recall to the end of docking (D-61, which
   supersedes D-39). While Sfaroot explores (COOPERATING) Jaafar may drive. A recall starts only once
   Jaafar is stationary; an automatic recall waits (`SCOUT_RECALL_WAITING`). The bay therefore
   does not move between the recall and the end of docking.
-- These are free-space simulator motions, **not** obstacle-aware or collision-free paths.
+- Leaving the hatch and the last straight leg into the bay are free-space simulator motions; the
+  return to the approach point uses Sfaroot's planner and local guard on its own map.
 
 ## 6. Authority and interlocks
 
