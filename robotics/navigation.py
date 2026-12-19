@@ -21,7 +21,8 @@ from robotics.motion import ARRIVAL_TOLERANCE_M, go_to
 VERTEX_TOLERANCE_M = 0.08  # under half a coarse cell diagonal: no cutting of corners
 LOOK_AHEAD_M = 0.15  # local guard: the point checked before each forward step
 ALIGN_TOLERANCE_M = 0.03  # after a guard stop the first vertex (back onto the path) is really reached
-GUARD_LIMIT = 400         # consecutive guard stops (20 s at 50 ms) before the target is called blocked
+GUARD_LIMIT = 400         # ticks (20 s at 50 ms) after a guard stop without net progress before the target is blocked
+STALL_PROGRESS_M = 0.3    # net progress that ends a stall: getting this far from where the guard first stopped
 PLAN_RESOLUTION_M = 0.10
 
 
@@ -34,7 +35,8 @@ class Navigator:
         self._planner: Planner | None = None
         self._planned_version = -1
         self.guard_stops = 0
-        self._guard_run = 0   # consecutive guard stops without a forward step
+        self._stall: list | None = None  # [x, y, ticks]: where the guard first stopped and ticks since,
+                                          # until the robot has really moved on (not single small steps)
         self._align = False   # re-centre on the planned path before going on (after a guard stop)
         self._escape: tuple[float, float] | None = None  # where to back away to after a guard stop
         self.goal: tuple[float, float] | None = None
@@ -74,14 +76,35 @@ class Navigator:
     # ---- following ------------------------------------------------------------------
     def cancel(self) -> None:
         self.goal, self.path, self.status = None, [], "idle"
+        self._stall = None
 
-    def steer(self, pose, goal: tuple[float, float], speed: float, turn: float) -> tuple[float, float, float]:
-        """(linear, angular, remaining straight-line distance to the goal). Sets `status`."""
+    def steer(self, pose, goal: tuple[float, float], speed: float, turn: float,
+              tight_goal: bool = False) -> tuple[float, float, float]:
+        """(linear, angular, remaining straight-line distance to the goal). Sets `status`.
+
+        `tight_goal`: the goal is a fixed docking geometry (the approach point behind Jaafar's hatch).
+        It may lie inside the planning margin as long as the robot's body fits there on its own map;
+        the path then ends with a short last leg under the local guard."""
+        self._tight = tight_goal
         here = (pose.x_m, pose.y_m)
         remaining = math.dist(here, goal)
         if remaining <= ARRIVAL_TOLERANCE_M:
-            self.status = "arrived"
+            self.status, self._stall = "arrived", None
             return 0.0, 0.0, remaining
+        if goal != self.goal:
+            self._stall = None
+        if self._stall is not None:
+            # A stall ends only with real net progress. Small steps back and forth (stepping to more
+            # room, then driving into the same narrow place again) do not count as progress.
+            if math.dist(here, self._stall[:2]) > STALL_PROGRESS_M:
+                self._stall = None
+            else:
+                self._stall[2] += 1
+                if self._stall[2] >= GUARD_LIMIT:
+                    self.status, self.path, self._stall = "unreachable", [], None
+                    self.reason = (f"blocked by the local guard near ({pose.x_m:.2f}, {pose.y_m:.2f}): no progress for "
+                                   f"{GUARD_LIMIT * 0.05:.0f} s, too narrow to pass safely")
+                    return 0.0, 0.0, remaining
         if goal != self.goal or self._planned_version != self.version or not self.path:
             self._replan(here, goal)
         if self.status == "unreachable":
@@ -100,17 +123,11 @@ class Navigator:
             # (or has not seen) closer than its footprint. Stop, step away from the walls to where
             # there is more room (if such a point is near), then plan again from there.
             self.guard_stops += 1
-            self._guard_run += 1
+            if self._stall is None:
+                self._stall = [pose.x_m, pose.y_m, 0]
             self.path, self._align = [], True
             self._escape = self._roomier_point(pose)
             linear = 0.0
-            if self._guard_run >= GUARD_LIMIT:
-                self.status = "unreachable"
-                self.reason = f"blocked by the local guard near ({pose.x_m:.2f}, {pose.y_m:.2f}): too narrow to enter safely"
-                self._guard_run = 0
-                return 0.0, 0.0, remaining
-        elif linear > 0.0:
-            self._guard_run = 0
         self.status = "following"
         return linear, angular, remaining
 
@@ -130,6 +147,11 @@ class Navigator:
             if ahead < self.footprint.radius_m and ahead <= here + 1e-9:
                 return False
         return True
+
+    def body_fits(self, x: float, y: float) -> bool:
+        """The footprint without its planning margin fits at (x, y) on this robot's own map."""
+        _, at = self._local_clearance(x, y, self.footprint.radius_m + LOOK_AHEAD_M + 0.1)
+        return at(x, y) >= self.footprint.radius_m
 
     ESCAPE_M = 0.15
     ESCAPE_GAIN_M = 0.02
@@ -211,7 +233,7 @@ class Navigator:
         self.goal = goal
         self.replans += 1
         planner = self.planner()
-        if not planner.traversable(*goal):
+        if not planner.traversable(*goal) and not (getattr(self, "_tight", False) and self.body_fits(*goal)):
             # the planner could end near the goal, but the robot can never stand on it: say so
             # instead of driving the last stretch into a wall
             self.path, self.status = [], "unreachable"

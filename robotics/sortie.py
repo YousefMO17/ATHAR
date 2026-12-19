@@ -103,6 +103,7 @@ class SortieManager:
     pending: Pending | None = None
     jaafar_moving: bool = False
     inside: object = None       # inside(x, y) -> bool: the operating area
+    scout_fits: object = None   # scout_fits(x, y, stand) -> bool: Sfaroot can stand there / its body fits (Jaafar's map)
     sync: dict | None = None    # final sync progress, set by Jaafar's sync receiver (ATH-303)
     # LOCAL autonomy (ATH-502): why Sfaroot was deployed and where both robots meet (versioned)
     decision: str | None = None
@@ -110,6 +111,7 @@ class SortieManager:
     free_while_cooperating: bool = True   # Jaafar may drive while the scout works (D-39 superseded, owner 2026-12-18)
     wait_for_jaafar: bool = False         # recover only once Jaafar has stopped at the rendezvous
     jaafar_ready: bool = False
+    scout_exploration: str | None = None  # how Sfaroot's own exploration ended, from its mission report
     _wake_latched: bool = False
 
     # ---- what other parts read ---------------------------------------------
@@ -239,6 +241,9 @@ class SortieManager:
                 and payload["command_id"] == self.pending.command_id:
             self._acked(payload)
         elif kind == "sim.mission" and payload["mission"] and payload["mission"]["plan_id"] == self.plan_id:
+            for w in payload["mission"]["waypoints"]:
+                if w.get("explore") is not None and w.get("status") == "reached" and w.get("reason"):
+                    self.scout_exploration = w["reason"]  # Sfaroot's own account, not a waypoint arrival
             self._mission(payload["mission"]["state"])
 
     def tick(self, now: float, inputs: DockInputs, bay: tuple[float, float, float], moving: bool) -> None:
@@ -341,6 +346,7 @@ class SortieManager:
         self.sortie_id = str(uuid.uuid4())
         self.sync = None
         self.attempt, self.plan_id, self.plan_version, self.mission_state = 0, None, 0, None
+        self.scout_exploration = None
         self.stages = []
         self.session_at_wake = self.scout.session_id
         self.scout.robot_state = None
@@ -368,7 +374,7 @@ class SortieManager:
                                        "exit": {"x_m": self.exit[0], "y_m": self.exit[1]}})
 
     def _recall(self, why: str) -> None:
-        approach = self._behind(self.setup.approach_distance_m)
+        approach = self._behind(self._approach_distance())
         bay = {"x_m": self.bay[0], "y_m": self.bay[1], "yaw_rad": self.bay[2]}
         self._enter("RENDEZVOUS", "return_requested", f"{why}; return to Jaafar's bay")
         self.event("SCOUT_RECALLED", "info", f"{why}: Sfaroot returns to Jaafar's current bay")
@@ -529,6 +535,34 @@ class SortieManager:
         self.stage, self.stage_since, self.wall_since = stage, self.now, time.monotonic()
         self.stages.append({"stage": stage, "sim_time_s": round(self.now, 3), "detail": detail[:200]})
         del self.stages[:-STAGE_LIMIT]
+
+    APPROACH_MIN_M = 0.5   # Jaafar's footprint (0.30 m) + Sfaroot's (0.12 m) + a little room
+    APPROACH_STEP_M = 0.05
+
+    def _approach_distance(self) -> float:
+        """How far behind the bay Sfaroot lines up for docking. The configured distance if its body
+        fits there and on the straight leg to the hatch, on Jaafar's own map; else the farthest
+        shorter distance that does. Jaafar is never exactly where it deployed Sfaroot, and in a
+        narrow place a few centimetres move the fixed point into a wall (defect 2026-12-19)."""
+        default = self.setup.approach_distance_m
+        if not self.scout_fits:
+            return default
+        def leg_clear(d: float) -> bool:
+            steps = int(round((d - self.APPROACH_MIN_M) / self.APPROACH_STEP_M))
+            return (self.scout_fits(*self._behind(d), True)   # where it lines up: as its planner sees it
+                    and all(self.scout_fits(*self._behind(d - k * self.APPROACH_STEP_M), False)  # the leg in
+                            for k in range(steps + 1)))
+        for k in range(int(round((default - self.APPROACH_MIN_M) / self.APPROACH_STEP_M)) + 1):
+            d = round(default - k * self.APPROACH_STEP_M, 3)  # no accumulated rounding error
+            if leg_clear(d):
+                if d < default - 1e-9:
+                    self.event("SCOUT_APPROACH_SHORTENED", "info",
+                               f"docking approach {d:.2f} m behind the bay instead of {default:.2f} m: Sfaroot's body "
+                               f"does not fit farther back on Jaafar's map")
+                return d
+        self.event("SCOUT_APPROACH_UNCLEAR", "warning",
+                   "no docking approach behind the bay where Sfaroot's body fits on Jaafar's map; using the configured one")
+        return default
 
     def _behind(self, distance: float) -> tuple[float, float]:
         """A point straight behind Jaafar's bay, on its rear hatch axis."""

@@ -206,7 +206,7 @@ def test_a_failed_scout_mission_is_recovered_and_the_run_is_incomplete_not_stuck
             pass
 
     events, done = [], []
-    agent = SimpleNamespace(now=100.0, nav=SimpleNamespace(footprint=SimpleNamespace(margin_m=0.05)),
+    agent = SimpleNamespace(now=100.0, explorer=None, nav=SimpleNamespace(footprint=SimpleNamespace(margin_m=0.05)),
                             publish_event=lambda code, sev, detail: events.append(code),
                             mission_complete_autonomy=lambda: done.append(True))
     auto = Autonomy(agent, 0.0, True, 0.12)

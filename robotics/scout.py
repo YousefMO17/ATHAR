@@ -247,7 +247,27 @@ class ScoutRole:
             else:
                 a.hw.set_velocity(-s.hatch_speed_mps, 0.0)  # reverse straight out of the rear hatch
         elif self.phase == "returning":
-            linear, angular, remaining = a._steer(self.approach, a.speed)  # planned on its own map
+            # planned on its own map; the approach point is docking geometry, so the body may stand
+            # inside the planning margin there (tight_goal)
+            linear, angular, remaining = a._steer(self.approach, a.speed, tight_goal=True)
+            if a.nav and a.nav.status == "unreachable" and self._can_dock_from_here(pose):
+                # The last few centimetres to the exact approach point are blocked (a wall corner), but
+                # Sfaroot is next to it and its body fits the whole straight line to the bay: dock from here.
+                a.hw.stop()
+                a.publish_event("SCOUT_DOCKING_FROM_HERE", "info",
+                                f"approach point ({self.approach[0]:.2f}, {self.approach[1]:.2f}) not reachable exactly; "
+                                f"{math.dist((pose.x_m, pose.y_m), self.approach):.2f} m from it with a clear straight line "
+                                "to the bay, so Sfaroot lines up from here")
+                self.phase = "aligning"
+                return True
+            if a.nav and a.nav.status == "unreachable":
+                # Never stand still in silence: report it at once, with the reason, and hold here.
+                a.hw.stop()
+                why = f"cannot reach the docking approach ({self.approach[0]:.2f}, {self.approach[1]:.2f}): {a.nav.reason}"
+                a.publish_event("SCOUT_RETURN_BLOCKED", "warning", why)
+                self.blocked(why)
+                a._set_state("EXPLORING", f"return failed: {why}; holding where it is")
+                return True
             if remaining <= 0.05:
                 a.hw.stop()
                 self.phase = "aligning"
@@ -274,6 +294,23 @@ class ScoutRole:
             else:
                 a.hw.set_velocity(linear, angular)
         return True
+
+    DOCK_FROM_HERE_M = 0.3
+
+    def _can_dock_from_here(self, pose) -> bool:
+        """Within DOCK_FROM_HERE_M of the approach point, and Sfaroot's body (1 cm to spare) fits every
+        5 cm of the straight line from here into the bay, on its own map."""
+        a = self.agent
+        if math.dist((pose.x_m, pose.y_m), self.approach) > self.DOCK_FROM_HERE_M:
+            return False
+        bx, by = self.bay[0], self.bay[1]
+        length = math.dist((pose.x_m, pose.y_m), (bx, by))
+        radius = a.nav.footprint.radius_m
+        _, at = a.nav._local_clearance(pose.x_m, pose.y_m, length + radius + 0.3)
+        # up to the edge of Jaafar's body (not on its own map); the last part is the bay itself
+        n = max(1, int((length - 0.35) / 0.05))
+        return all(at(pose.x_m + (bx - pose.x_m) * k * 0.05 / length, pose.y_m + (by - pose.y_m) * k * 0.05 / length)
+                   >= radius + 0.01 for k in range(n + 1))
 
     def blocked(self, why: str) -> None:
         """The body could not move (operating area limit)."""

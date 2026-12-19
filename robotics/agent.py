@@ -325,7 +325,7 @@ class RobotAgent:
         goal = explorer.step(self.hw.read_pose(), now)
         if goal is None:
             self.hw.stop()
-            if autonomy and autonomy.exploration_finished(explorer.summary) == "rendezvous":
+            if autonomy and autonomy.exploration_finished(explorer.summary) in ("rendezvous", "turning"):
                 return
             reason = autonomy.reason if autonomy else explorer.summary
             self.publish_event("EXPLORATION_FINISHED", "info", f"{self.robot_id}: {reason}; "
@@ -433,11 +433,31 @@ class RobotAgent:
         if self.autonomy:
             self._send(self.builder.build("sim.autonomy", self.autonomy.report()), droppable=True)
 
-    def _steer(self, goal: tuple[float, float], speed: float) -> tuple[float, float, float]:
+    def scout_fits(self, x: float, y: float, stand: bool) -> bool:
+        """On this robot's own map: `stand`: Sfaroot's planner (its footprint with the planning margin,
+        on the coarse planning grid) accepts (x, y) as a place to stand, exactly as Sfaroot's own
+        navigator will check it; else its body fits there with 2 cm to spare (the straight docking
+        leg). No map: unknown, so the configured geometry is used."""
+        if not self.nav:
+            return True
+        _, at = self.nav._local_clearance(x, y, self.scout_radius_m + 0.3)
+        if stand:
+            key = self.nav.version
+            if getattr(self, "_scout_planner_key", None) != key:
+                from mapping.planner import Footprint, Planner
+                self._scout_planner = Planner(self.nav.planner().grid, Footprint(self.scout_radius_m, self.nav.footprint.margin_m))
+                self._scout_planner_key = key
+            # where Sfaroot stops to line up: its planner accepts it AND there is real room on the fine
+            # map (planning margin + 3 cm), so the local guard does not stop it at a wall corner nearby
+            return (self._scout_planner.traversable(x, y)
+                    and at(x, y) >= self.scout_radius_m + self.nav.footprint.margin_m + 0.03)
+        return at(x, y) >= self.scout_radius_m + 0.02
+
+    def _steer(self, goal: tuple[float, float], speed: float, tight_goal: bool = False) -> tuple[float, float, float]:
         """Planned path on the robot's own map when it has one; a straight line in free space otherwise."""
         pose = self.hw.read_pose()
         if self.nav:
-            return self.nav.steer(pose, goal, speed, self.config.turn_rate_radps)
+            return self.nav.steer(pose, goal, speed, self.config.turn_rate_radps, tight_goal)
         return go_to(pose, goal, speed, self.config.turn_rate_radps)
 
     def report(self, now: float) -> None:

@@ -185,11 +185,13 @@ def decode(patch: dict) -> np.ndarray | None:
 
 
 def frontier_targets(local: LocalMap, traversable: np.ndarray, start_cell: tuple[int, int],
-                     reach_m: float, min_cells: int = 6, ignore: np.ndarray | None = None) -> list[dict]:
+                     reach_m: float, min_cells: int = 6, ignore: np.ndarray | None = None,
+                     avoid: np.ndarray | None = None) -> list[dict]:
     """Frontier clusters and, for each, the nearest cell the robot can stand on within `reach_m` of
     it (a viewpoint), nearest first: [{cell, frontier, size, distance_cells}]. `traversable` is the
     robot's footprint-inflated free mask on the same grid. Frontier cells themselves are next to
-    unknown space, which blocks the footprint, so the robot stops short of them and looks."""
+    unknown space, which blocks the footprint, so the robot stops short of them and looks.
+    `avoid`: cells not to use as viewpoints (ones already tried for a frontier that stayed)."""
     frontier = local.frontier_mask()
     if ignore is not None:
         frontier &= ~ignore
@@ -212,6 +214,8 @@ def frontier_targets(local: LocalMap, traversable: np.ndarray, start_cell: tuple
         r0, r1 = max(rows.min() - k, 0), min(rows.max() + k + 1, frontier.shape[0])
         c0, c1 = max(cols.min() - k, 0), min(cols.max() + k + 1, frontier.shape[1])
         reach = np.isfinite(dist[r0:r1, c0:c1])
+        if avoid is not None:
+            reach &= ~avoid[r0:r1, c0:c1]
         ring = cluster[r0:r1, c0:c1]
         found = None
         for _ in range(k):  # grow from the frontier until a reachable cell is met: the closest viewpoint

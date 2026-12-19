@@ -31,10 +31,16 @@ one 360° scan every 0.5 s of simulated time. A docked scout sees nothing.
 2. Frontier cells are grouped into clusters (at least 6 cells).
 3. For each cluster the robot looks for the reachable cell nearest the cluster, within 2.5 m, on
    its own footprint's free space. That cell is the viewpoint.
-4. The robot drives to the nearest viewpoint with its planner. When it arrives, the cluster is set
-   aside if it is still a frontier. It is also set aside when the path is lost or 90 s pass. This
-   way exploration always ends.
-5. When no viewpoint is left, the robot reports what it visited and what it set aside.
+4. The robot drives to the nearest viewpoint with its planner. When it arrives, what is no longer a
+   frontier is done. If at least 6 cells of the cluster are still a frontier (an occluded or grazing
+   view), the robot tries another viewpoint at least 0.3 m from the used one. After 3 viewpoints, or
+   when no other viewpoint exists, the cluster is **set aside as not observable**, and counted.
+   A cluster is also set aside when the path is lost or 90 s pass. This way exploration always ends.
+   (Until 2026-12-19 a cluster was dropped at the first look; on large Swiss Dwellings floors whole
+   rooms stayed unseen behind such frontiers.)
+5. When no viewpoint is left, the robot reports what it visited and what it set aside: "no
+   reachable frontier left; N viewpoints visited, M frontiers set aside as not observable with this
+   footprint". If the battery runs low it stops early and says so instead.
 
 ## Jaafar's LOCAL autonomy (`Autonomy`)
 
@@ -51,7 +57,16 @@ reach and that Jaafar cannot observe. It never uses a timer.
 - While Jaafar is still exploring, only frontiers it has already tried count.
 - When its own exploration ends, any such region counts.
 - Jaafar then prepares the scout mission and sets auto-deploy. The mission is a viewpoint with
-  `explore {radius_m: 8}`, then the approach point behind the bay.
+  `explore {radius_m: null}` (every frontier Sfaroot can reach), then the approach point behind the
+  bay. Until 2026-12-19 Sfaroot explored only within 8 m of its viewpoint, which left the rooms of
+  large floors unexplored (66% on floor 43378). What ends its exploration now is the real limit:
+  nothing reachable left, low battery, the guard, or an operator.
+- A frontier counts as "tried by Jaafar" once Jaafar has looked at it and it stayed, even while its
+  explorer tries other viewpoints.
+- If the decision comes at the end of Jaafar's exploration and its rear hatch faces a wall there,
+  Jaafar turns in place (it is a disc) to the heading with the most room behind it for Sfaroot, then
+  deploys. Before 2026-12-19 it gave up and reported INCOMPLETE. If no heading is clear, the reason
+  says so.
 - Jaafar wakes the scout over the dock contact. It does not send an MQTT command to a powered-off
   scout.
 
@@ -68,11 +83,21 @@ first, it waits. If the sortie moves on by itself, Jaafar stays stopped until it
 recalled, docked and synchronised. A pause holds both the mission and autonomy. Nothing resumes by
 itself after a reconnection.
 
-**Never fake completion.**
-- COMPLETED means Jaafar has no reachable frontier left. If a sortie ran, it also means Sfaroot is
-  docked, synchronised and powered off.
+**Never fake completion. Waypoints reached is not exploration finished.**
+- COMPLETED needs both robots' explorers to have ended with "no reachable frontier left" on their own
+  maps (Sfaroot's account comes in its mission report, the reason of its explore waypoint), and, if a
+  sortie ran, Sfaroot docked, synchronised and powered off.
 - INCOMPLETE says what was left. For example: regions only Sfaroot could reach, with no deployment
-  allowed. Or a sortie that ended in a fault.
+  allowed; an exploration that stopped early (battery); a scout mission that failed before its
+  exploration finished; a return that failed; a sortie that ended in a fault.
+- A scout mission that fails only on a waypoint after its exploration finished (for example the RV1
+  meeting point) is not an unfinished region: Sfaroot is recalled from where it is, and the reason
+  says that a later waypoint failed.
+- The final reason always carries both robots' exploration summaries, including the number of
+  frontiers each set aside as not observable with its footprint. Never ground truth.
+- If Sfaroot's return fails (it cannot reach the docking approach), it reports this at once
+  (`SCOUT_RETURN_BLOCKED`) and holds where it is; autonomy ends INCOMPLETE with that reason and the
+  sortie stays open for an operator recall. It never waits in silence for the 300 s timeout.
 
 ## Sharing maps (D-53)
 

@@ -22,12 +22,19 @@ import math
 import numpy as np
 
 from mapping.occupancy import frontier_targets
+from robotics.hardware import wrap_angle
 from mapping.planner import Footprint, Planner
 
 VIEW_REACH_M = 2.5          # how far from a frontier a viewpoint may be
 TARGET_TIMEOUT_S = 90.0     # simulated seconds to reach one viewpoint before giving it up
 SCOUT_REGION_MIN_CELLS = 6   # a scout-only frontier must be at least this big (0.3 m at 5 cm cells)
-SCOUT_EXPLORE_RADIUS_M = 8.0
+# Sfaroot explores every frontier its footprint can reach, as Jaafar does: no fixed radius (an 8 m
+# cap, sized for the small synthetic maps, left the rooms of large floors unexplored). The limits that
+# end its exploration are the real ones: nothing reachable left, low battery, the guard, an operator.
+SCOUT_EXPLORE_RADIUS_M = None
+VIEW_TRIES = 3              # viewpoints tried for a frontier that stays before it is set aside
+VIEWPOINT_SPACING_M = 0.3   # a new viewpoint for the same frontier is at least this far from a used one
+MIN_FRONTIER_CELLS = 6      # as frontier_targets: smaller remnants are not worth another look
 
 
 class Explorer:
@@ -35,6 +42,8 @@ class Explorer:
         self.nav = nav
         self.centre, self.radius = centre, radius_m
         self.ignore = np.zeros(nav.grid.shape, dtype=bool)
+        self.avoid = np.zeros(nav.grid.shape, dtype=bool)   # viewpoints already used for a frontier that stayed
+        self.tries = np.zeros(nav.grid.shape, dtype=np.int16)  # viewpoint attempts per frontier cell
         self.goal: tuple[float, float] | None = None
         self.cluster = None
         self.goal_since = now
@@ -47,7 +56,7 @@ class Explorer:
     def _targets(self, pose):
         nav = self.nav
         here = nav.grid.cell(pose.x_m, pose.y_m)
-        targets = frontier_targets(nav.local, nav.traversable(), here, VIEW_REACH_M, ignore=self.ignore)
+        targets = frontier_targets(nav.local, nav.traversable(), here, VIEW_REACH_M, ignore=self.ignore, avoid=self.avoid)
         if self.radius is not None:
             targets = [t for t in targets
                        if math.dist(nav.grid.centre(*t["frontier"]), self.centre) <= self.radius]
@@ -66,8 +75,28 @@ class Explorer:
             if arrived or nav.status == "unreachable" or now - self.goal_since > TARGET_TIMEOUT_S:
                 if not arrived:
                     self.set_aside += 1
-                self.ignore |= self.cluster  # looked at it (or cannot): do not come back for it
-                self.visited += arrived
+                    self.ignore |= self.cluster  # cannot get there: do not come back for it
+                else:
+                    # Looked from here. Whatever is no longer a frontier is done. If much of it still
+                    # is (an occluded or grazing view), try another viewpoint, at most VIEW_TRIES times,
+                    # then set it aside as not observable. (Dropping it at the first look left whole
+                    # rooms unseen on large floors, defect 2026-12-19.)
+                    left = self.cluster & nav.local.frontier_mask()
+                    self.tries[self.cluster] += 1
+                    retry = False
+                    if left.sum() >= MIN_FRONTIER_CELLS and (self.tries[left] < VIEW_TRIES).any():
+                        r, c = nav.grid.cell(*self.goal)
+                        k = int(round(VIEWPOINT_SPACING_M / nav.grid.resolution))
+                        self.avoid[max(r - k, 0):r + k + 1, max(c - k, 0):c + k + 1] = True
+                        # only if another viewpoint exists for what is left; else it is set aside now
+                        retry = any((tg["mask"] & left).any() for tg in self._targets(pose))
+                    if retry:
+                        self.ignore |= self.cluster & ~left
+                    else:
+                        if left.sum() >= MIN_FRONTIER_CELLS:
+                            self.set_aside += 1
+                        self.ignore |= self.cluster
+                    self.visited += 1
                 self.goal = None
                 nav.cancel()
             else:
@@ -131,7 +160,7 @@ class Autonomy:
         (it set it aside)."""
         nav = self.agent.nav
         explorer = self.agent.explorer
-        key = (nav.version, int(explorer.ignore.sum()) if explorer else 0)
+        key = (nav.version, int(explorer.ignore.sum()) if explorer else 0, int(explorer.tries.sum()) if explorer else 0)
         if self._scout_checked_version == key:
             return self.scout_regions
         self._scout_checked_version = key
@@ -144,7 +173,9 @@ class Autonomy:
         trav[:min(s.shape[0], trav.shape[0]), :min(s.shape[1], trav.shape[1])] = s[:trav.shape[0], :trav.shape[1]]
         pose = self.agent.hw.read_pose()
         here = nav.grid.cell(pose.x_m, pose.y_m)
-        ignore = explorer.ignore if explorer else None
+        # a frontier Jaafar already looked at once and that stayed counts as tried, even while Jaafar's
+        # explorer tries it from other viewpoints (its own work), so the deploy decision is not delayed
+        ignore = (explorer.ignore | (explorer.tries > 0)) if explorer else None
         mine = {t["frontier"] for t in frontier_targets(nav.local, nav.traversable(), here, VIEW_REACH_M, ignore=ignore)}
         regions = []
         for t in frontier_targets(nav.local, trav, here, VIEW_REACH_M):
@@ -196,6 +227,13 @@ class Autonomy:
             regions = self.scout_only_regions()
             if regions and sortie.blocked()["wake"] is None:
                 self._deploy(regions)
+                if not self.deployed:
+                    # The rear hatch faces a wall here, and Jaafar's exploration is over, so there is no
+                    # "next place" to decide from: turn in place (a disc) to the nearest heading whose
+                    # hatch exit is clear for Sfaroot, then deploy. Never end INCOMPLETE for that alone.
+                    if self._turn_for_hatch():
+                        return "turning"
+                    self.no_hatch = "no heading here gives Sfaroot a clear rear hatch exit"
         if self.deployed and self.agent.sortie and self.agent.sortie.state not in ("DOCKED_OFF", "SORTIE_ABORTED"):
             self.state = "RETURNING"
             self.reason = f"Jaafar's area explored ({summary}); returning to rendezvous v{self.rendezvous['version']}"
@@ -205,10 +243,43 @@ class Autonomy:
         if explorer and explorer.stopped_early:
             self._finish("INCOMPLETE", summary)
             return None
+        no_hatch = getattr(self, "no_hatch", None)
         self._finish("INCOMPLETE" if regions else "COMPLETED",
-                     (f"{summary}; {len(regions)} region(s) only Sfaroot could reach were not explored" if regions
-                      else summary))
+                     (f"{summary}; {len(regions)} region(s) only Sfaroot could reach were not explored"
+                      + (f" ({no_hatch})" if no_hatch else "") if regions else summary))
         return None
+
+    HATCH_HEADINGS = 24
+
+    def _turn_for_hatch(self) -> bool:
+        """Turn towards the heading whose rear hatch exit has the most room for Sfaroot (the deploy and
+        docking geometry), among those clear for it; ties go to the smaller turn. True while turning;
+        False if no heading is clear."""
+        a = self.agent
+        sortie, pose = a.sortie, a.hw.read_pose()
+        d = max(sortie.setup.deploy_distance_m, sortie.setup.approach_distance_m)
+        scout = Planner(a.nav.planner().grid, self.scout_footprint)
+        _, room = a.nav._local_clearance(pose.x_m, pose.y_m, d + 0.6)
+        best, best_key = None, None
+        for k in range(self.HATCH_HEADINGS):
+            yaw = -math.pi + 2 * math.pi * k / self.HATCH_HEADINGS
+            bx, by = pose.x_m - d * math.cos(yaw), pose.y_m - d * math.sin(yaw)
+            if not (scout.traversable(bx, by) and a.scout_fits(bx, by, True)):
+                continue
+            steps = [0.5 + 0.05 * i for i in range(int(round((d - 0.5) / 0.05)) + 1)]
+            if not all(a.scout_fits(pose.x_m - s * math.cos(yaw), pose.y_m - s * math.sin(yaw), False) for s in steps):
+                continue
+            least = min(room(pose.x_m - s * math.cos(yaw), pose.y_m - s * math.sin(yaw)) for s in steps)
+            key = (round(least, 2), -abs(wrap_angle(yaw - pose.yaw_rad)))  # most room first, then the smaller turn
+            if best_key is None or key > best_key:
+                best, best_key = yaw, key
+        if best is None:
+            return False
+        error = wrap_angle(best - pose.yaw_rad)
+        turn = a.config.turn_rate_radps
+        a.hw.set_velocity(0.0, max(-turn, min(turn, 2.5 * error)))
+        self.reason = "turning so the rear hatch opens onto free space for Sfaroot"
+        return True
 
     def _deploy(self, regions: list[dict]) -> None:
         a = self.agent
@@ -264,9 +335,16 @@ class Autonomy:
                 # Sfaroot's mission ended without finishing its region (e.g. a gap its guard would not
                 # enter): recover it, and the run cannot count as COMPLETED. A mission PAUSED by link
                 # loss is not this case: nothing resumes or recalls by itself (D-30).
-                self.scout_failed = f"Sfaroot's mission ended {sortie.mission_state}"
-                self.decide("RECOVER_SCOUT", f"{self.scout_failed}; recalled to rendezvous v{self.rendezvous['version']}")
-                sortie._recall(self.scout_failed)
+                # Waypoint failure is not exploration failure: if Sfaroot's own explorer finished its region
+                # ("no reachable frontier left"), only a later waypoint (the meeting point) failed.
+                done = (getattr(sortie, "scout_exploration", None) or "").startswith("no reachable frontier left")
+                what = f"Sfaroot's mission ended {sortie.mission_state}"
+                if done:
+                    self.scout_note = f"{what} after its exploration finished (a later waypoint failed); recalled from where it was"
+                else:
+                    self.scout_failed = what
+                self.decide("RECOVER_SCOUT", f"{what}; recalled to rendezvous v{self.rendezvous['version']}")
+                sortie._recall(what)
                 sortie.changed()
                 self.state, self.reason = "WAITING_FOR_SCOUT", "Sfaroot is docking; Jaafar stays stopped"
             elif sortie.state == "COOPERATING":
@@ -275,15 +353,32 @@ class Autonomy:
                 self.decide("RECOVER_SCOUT", f"sortie is {sortie.state}; Jaafar stays stopped at rendezvous "
                                              f"v{self.rendezvous['version']}")
                 self.state, self.reason = "WAITING_FOR_SCOUT", f"sortie {sortie.state}; Jaafar stays stopped"
+        if self.state == "WAITING_FOR_SCOUT" and sortie.state == "COOPERATING" and sortie.pending is None:
+            # the return failed and Sfaroot holds where it is (SCOUT_RETURN_FAILED): say so at once and
+            # leave the sortie open, so the operator can recall it again; never wait in silence
+            self._finish("INCOMPLETE", f"Sfaroot was not recovered: {sortie.reason}; the sortie stays open "
+                                       "for an operator recall")
+            self.agent.mission_complete_autonomy()
+            return
         if self.state == "WAITING_FOR_SCOUT" and sortie.state in ("DOCKED_OFF", "SORTIE_ABORTED", "SYNC_INCOMPLETE",
                                                                    "MECH_FAULT", "R02_UNRECOVERED", "POWER_FAULT"):
             ok = sortie.state == "DOCKED_OFF"
             sync = (sortie.sync or {}).get("phase")
             failed = getattr(self, "scout_failed", None)
-            self._finish("COMPLETED" if ok and not failed else "INCOMPLETE",
+            # Waypoints reached is not exploration finished. Each robot's explorer says how its own
+            # exploration ended, on its own map: "no reachable frontier left" (with the frontiers it set
+            # aside as not observable with its footprint) or "stopped early" (battery). Never ground truth.
+            explorer = self.agent.explorer
+            mine = explorer.summary if explorer and explorer.done else "Jaafar's exploration did not finish"
+            theirs = getattr(sortie, "scout_exploration", None) or "Sfaroot did not report the end of its exploration"
+            finished = (not (explorer and explorer.stopped_early) and mine.startswith("no reachable frontier left")
+                        and theirs.startswith("no reachable frontier left"))
+            self._finish("COMPLETED" if ok and not failed and finished else "INCOMPLETE",
                          ("scout recovered, data synchronised and Sfaroot powered off" if ok
                           else f"sortie ended in {sortie.state} (sync {sync}); see the sortie report")
-                         + (f"; its region is not finished ({failed})" if failed else ""))
+                         + (f"; its region is not finished ({failed})" if failed else "")
+                         + (f"; {self.scout_note}" if getattr(self, "scout_note", None) else "")
+                         + f"; exploration: Jaafar: {mine}; Sfaroot: {theirs}")
             a.mission_complete_autonomy()
 
     def arrived_at_rendezvous(self) -> None:

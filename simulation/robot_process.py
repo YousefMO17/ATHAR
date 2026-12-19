@@ -268,7 +268,8 @@ class RobotWorker:
                 return plan_id
             agent.sortie = SortieManager(
                 setup=c.sortie, send=lambda name, params: agent.peer_command("R02", name, params),
-                assign=assign, event=agent.publish_event, changed=agent.publish_sortie, inside=agent._inside)
+                assign=assign, event=agent.publish_event, changed=agent.publish_sortie, inside=agent._inside,
+                scout_fits=agent.scout_fits)
             # Jaafar's verified copy of Sfaroot's sortie files (ATH-303)
             agent.sync_receiver = SyncReceiver(self.data_dir / "robots" / "R01" / "scout_data" if self.data_dir else None)
 
